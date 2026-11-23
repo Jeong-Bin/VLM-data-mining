@@ -36,6 +36,10 @@ nav button{white-space:nowrap}
 .navsep{color:var(--delimiter);user-select:none;padding:0 2px}
 nav button{background:none;border:1px solid transparent}
 nav button.on{background:var(--panel2);border-color:var(--line);color:var(--accent)}
+/* 묶음 탭(로컬 서버 데이터 / NAS 원본 데이터)과 그 하위 탭 줄 */
+#topnav button[data-group]::after{content:" ▾";font-size:10px;opacity:.6}
+.subnav{flex-basis:100%;padding:6px 0 0;margin-top:2px;border-top:1px solid var(--line)}
+.subnav button{font-size:13px}
 main{padding:14px 16px 40px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
@@ -142,8 +146,9 @@ table.cmp tr.mismatch>td{background:rgba(248,81,73,.07)}
 /* 점수 패널도 화면 끝까지 늘어나지 않게 한다. */
 /* 아래 탭들은 박스를 --page-max 로 묶어 화면 가운데에 놓고 좌우를 여백으로
    남긴다. 섹션 전체에 걸어야 한다 - 안쪽 결과 영역에만 걸면 그 위의 조작
-   패널만 화면 끝까지 늘어난다. */
-#tab-eval,#tab-search,#tab-label,#tab-agg{
+   패널만 화면 끝까지 늘어난다. [샘플 라벨링]·[샘플 씬 검색]은 [NAS 라벨링]·
+   [NAS 씬 검색]과 같이 화면 폭을 다 쓴다(목록·영상·양식을 나란히 넓게 둔다). */
+#tab-eval,#tab-agg{
   max-width:var(--page-max);margin-left:auto;margin-right:auto}
 .scen{margin:30px 0 4px;color:var(--accent);font-size:12px;font-weight:600}
 .scen:first-of-type{margin-top:2px}
@@ -268,7 +273,7 @@ body.nl-resizing video{pointer-events:none}
 /* [평가 기준] 블록. 큰 화면은 라벨 블록 왼쪽에 칸을 하나 더 내고 그만큼 영상
    칸이 줄어든다. 그보다 좁으면 영상이 너무 작아지므로, 라벨 블록이 영상 아래로
    내려가는 배치를 써서 그 왼쪽(목록 아래) 빈 자리에 넣는다. */
-.nl-rubp{position:sticky;top:64px;max-height:calc(100vh - 76px);overflow:auto}
+.nl-rubp{position:sticky;top:calc(var(--hdr-h, 64px) + 8px);max-height:calc(100vh - var(--hdr-h, 64px) - 20px);overflow:auto}
 @media(min-width:1701px){
   .nl-grid.rub{grid-template-columns:var(--nl-w-list,minmax(280px,340px)) minmax(0,1fr)
     var(--nl-w-rub,minmax(320px,400px)) var(--nl-w-form,minmax(340px,420px))}
@@ -289,7 +294,7 @@ body.nl-resizing video{pointer-events:none}
 .nl-rb dd{margin:0}
 /* 입력 칸은 화면 높이에 붙여 두고 안에서만 스크롤한다 - 페이지가 같이 내려가면
    저장 버튼과 영상이 번갈아 화면 밖으로 나간다. */
-.nl-formp{position:sticky;top:64px;max-height:calc(100vh - 76px);overflow:auto}
+.nl-formp{position:sticky;top:calc(var(--hdr-h, 64px) + 8px);max-height:calc(100vh - var(--hdr-h, 64px) - 20px);overflow:auto}
 .nl-listp .row{margin-bottom:8px}
 .nl-scroll{max-height:calc(100vh - 330px);min-height:240px}
 .nl-scroll td,.nl-scroll th{padding:4px 6px}
@@ -301,6 +306,23 @@ body.nl-resizing video{pointer-events:none}
   color:var(--muted);white-space:nowrap}
 .st.ok{color:var(--ok);border-color:var(--ok)}
 .st.wk{color:var(--warn);border-color:var(--warn)}
+.st.au{color:#d2a8ff;border-color:#d2a8ff}
+/* GPU 고르기 버튼 */
+.gpick{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;align-self:flex-end;padding-bottom:2px}
+.gchip{padding:2px 7px;font-size:12px;line-height:1.25;text-align:center;border-radius:6px}
+.gchip small{display:block;font-size:10px;color:var(--muted)}
+.gchip.busy{border-color:var(--warn)}
+.gchip.on{background:var(--accent);color:#05070c;border-color:var(--accent)}
+.gchip.on small{color:#05070c}
+.gchip.dead{opacity:.55;border-style:dashed}
+.gchip.dead.on{background:var(--bad);border-color:var(--bad)}
+.gpick .ghint{font-size:11px;color:var(--muted);margin-left:4px}
+/* 오토라벨 검수: 모델이 고른 값 표시와 모델 답 상자 */
+.seg button.av{box-shadow:inset 0 -3px 0 #d2a8ff}
+.nl-autobox{border:1px solid #d2a8ff55;border-radius:8px;padding:6px 10px;margin:8px 0}
+.nl-autobox summary{cursor:pointer;font-size:12px}
+.nl-autoinfo{display:flex;flex-direction:column;gap:5px;font-size:12px;margin-top:6px;line-height:1.45}
+.nl-autoinfo ul{margin:2px 0 0;padding-left:16px}
 .asg{font-size:10px;color:var(--muted);margin-left:4px}
 .asg.me{color:var(--accent)}
 .nl-bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;min-width:60px}
@@ -376,19 +398,11 @@ button.primary kbd{color:#000}
 </div>
 <header>
   <h1>Edge-Case Mining Console</h1>
-  <nav>
+  <nav id="topnav">
     <button data-tab="scene">클래스 정의</button>
     <span class="navsep">|</span>
-    <button data-tab="run">라벨 샘플 추론&amp;평가</button>
-    <button data-tab="eval" class="on">라벨 평가 결과</button>
-    <button data-tab="search">라벨 씬 검색</button>
-    <button data-tab="label">라벨 편집</button>
-    <span class="navsep">|</span>
-    <button data-tab="nas">NAS 추론</button>
-    <button data-tab="agg">NAS 추론 결과</button>
-    <button data-tab="nsearch">NAS 씬 검색</button>
-    <span class="navsep">|</span>
-    <button data-tab="nlabel">NAS 라벨링</button>
+    <button data-group="local" title="이 서버의 pav_sample 과 정답 라벨 파일(test_label_*.json)로 하는 작업">로컬 서버 샘플 데이터</button>
+    <button data-group="nasdata" title="NAS 원본 데이터셋(청크 zip, NavSim)으로 하는 작업">NAS 원본 데이터</button>
     <span class="navsep">|</span>
     <button data-tab="single">단일 클립 추론</button>
   </nav>
@@ -398,6 +412,19 @@ button.primary kbd{color:#000}
       <button type="button" id="nl-acct">계정</button>
       <button type="button" id="whoami-out">로그아웃</button></span>
   </div>
+  <!-- 묶음 탭의 하위 탭. 고른 묶음의 줄만 보인다(showTab). -->
+  <nav class="subnav hide" data-group="local">
+    <button data-tab="label">샘플 라벨링</button>
+    <button data-tab="run">샘플 추론&amp;평가</button>
+    <button data-tab="eval" class="on">샘플 추론 결과</button>
+    <button data-tab="search">샘플 씬 검색</button>
+  </nav>
+  <nav class="subnav hide" data-group="nasdata">
+    <button data-tab="nlabel">NAS 라벨링</button>
+    <button data-tab="nas">NAS 추론&amp;오토라벨링</button>
+    <button data-tab="agg">NAS 추론 결과</button>
+    <button data-tab="nsearch">NAS 씬 검색</button>
+  </nav>
 </header>
 <main>
 <div id="nasbar" class="hide">
@@ -526,43 +553,8 @@ button.primary kbd{color:#000}
 
 <!-- ============ 3. 라벨 편집 ============ -->
 <section id="tab-label" class="hide">
-  <div class="panel">
-    <div class="row">
-      <label>라벨 파일<select id="l-file"></select></label>
-      <label>uuid<input type="text" id="l-uuid" size="40" placeholder="36자 uuid"></label>
-      <button id="l-load">불러오기</button>
-      <button class="primary" id="l-save">저장</button>
-      <button class="danger" id="l-del">삭제</button>
-      <span class="muted" id="l-status"></span>
-    </div>
-    <p class="muted" style="margin:8px 0 0">
-      저장 시 기존 파일은 <span class="mono">.bak</span> 으로 백업되고, 임시 파일에 쓴 뒤 교체하므로
-      쓰는 도중 중단돼도 반쪽짜리 파일이 남지 않습니다.</p>
-  </div>
-  <div class="split">
-    <div class="panel">
-      <h2>라벨 값</h2>
-      <div class="row" style="margin-bottom:10px">
-        <label>자차 영향<select id="l-infl">
-          <option value="false">false</option><option value="true">true</option></select></label>
-        <label>야간<select id="l-night">
-          <option value="false">false</option><option value="true">true</option></select></label>
-      </div>
-      <h3>클래스 (클릭해서 토글)</h3>
-      <div id="l-cats" style="margin-bottom:10px"></div>
-      <!-- 켠 클래스마다 0~4 점수 칸이 여기 생긴다. 점수는 클래스에
-           붙으므로 클립 단위 입력 칸을 둘 수 없다. -->
-      <div id="l-scores" style="margin-bottom:10px"></div>
-      <h3>비/눈/안개 (쉼표 구분)</h3>
-      <input type="text" id="l-weather" style="width:100%;margin-bottom:10px">
-      <h3>note</h3>
-      <textarea id="l-note" rows="3"></textarea>
-    </div>
-    <div class="panel">
-      <h2>클립 미리보기</h2>
-      <div id="l-preview" class="muted">uuid 를 불러오면 원본 영상이 표시됩니다.</div>
-    </div>
-  </div>
+  <!-- [로컬 라벨링]: [NAS 라벨링]과 같은 화면(#nl-login, #nl-app)을 이 탭이 열릴 때
+       nas_label.js 가 여기로 옮겨 온다. 데이터셋은 로컬(pav_sample + test_label_*.json)만. -->
 </section>
 
 <!-- ============ 4. 클래스 정의 ============ -->
@@ -640,14 +632,16 @@ button.primary kbd{color:#000}
         <input type="checkbox" id="r-difficulty" checked> 날씨 4축 켜기</label>
       <label class="chk" title="날씨 4축만 추론한다. edge-case 탐지(VERDICT/CLASSES)와 클래스 점수를 전부 빼고, 프롬프트를 날씨 전용으로 바꾼다.">
         <input type="checkbox" id="r-diffonly"> 날씨만 추론</label>
+      <label class="chk" title="날씨 단계 끝(JSON 맨 끝 칸)에 비/눈/안개 태그(rain/snow/fog)를 함께 받는다(--weather-tags). 앞의 클래스/점수/날씨 4축 생성에는 끼어들지 않지만 지시문이 늘어 프롬프트는 바뀐다. 날씨 4축이나 날씨만 추론을 켰을 때만 넘긴다.">
+        <input type="checkbox" id="r-wtags"> 비/눈/안개 태그</label>
       <label class="chk" title="Unknown 클래스(예상 못한 동적 객체 / 주행 환경, scene_category 에서 &quot;unknown&quot;: true)를 클래스 메뉴에 넣는다(--unknown-classes). 끄면 기존 클래스만 찾는다. 켜면 프롬프트가 약 1,700자 길어지고, GT 에 Unknown 이 없으면 그 예측은 오탐으로 세진다.">
         <input type="checkbox" id="r-unknown" checked> Unknown 클래스 찾기</label>
       <label title="다룰 상위 클래스(--group). 하나를 고르면 그 상위 클래스의 클래스만 찾고 점수도 그것 하나만 매긴다. 채점도 GT 를 같은 범위로 줄여서 한다.">상위 클래스<select id="r-group"><option value="all">All</option><option value="dynamic_object">Dynamic object</option><option value="driving_environment">Driving environment</option></select></label>
       <label title="장르별 위험 구간(--time-spans). 이름을 댄 장르마다 시간 구간을 나눠 구간별 위험도 0~4 를 받고, 시각화 영상 재생 바 위에 점수별 색 띠로 그린다. inline: 1차 답변 JSON 에 칸을 넣는다(원본 프롬프트가 바뀌어 장르/점수 판단이 달라질 수 있다). followup: 1차 답변이 끝난 뒤 같은 대화에 이어 묻는다(1차 결과 그대로, 클립당 약 1초 추가). 끔: 구간을 묻지 않는다.">위험 구간<select id="r-tspans"><option value="inline" selected>inline</option><option value="followup">followup</option><option value="">끔</option></select></label>
       <label class="chk" title="1차 추론 중 모델이 영상의 어디를 봤는지 어텐션을 기록한다(--attn-timeline). 시각화 영상에서 원본 오른쪽에 답 전체 기준 공간 히트맵(평균 대비, 1초마다 바뀜)을 나란히 그리고, 재생 바 아래에 장르별 시간 히트맵을 그린다. 프롬프트와 출력은 그대로이고 추론이 약 16% 느려진다. 어텐션은 '어디를 봤나'이지 '그것 때문에 판단했나'가 아니다.">
         <input type="checkbox" id="r-attn"> 어텐션 히트맵</label>
-      <label id="r-gpuwrap" class="hide">GPU<input type="text" id="r-gpus" value="0,1,2" size="8"></label>
-      <label id="r-shardwrap">샤드 수<input type="number" id="r-shards" value="8" min="1" max="8" size="2"></label>
+      <label title="사용할 GPU 번호(nvidia-smi 번호)를 쉼표로 적거나 아래 버튼으로 고릅니다. 8B: GPU 한 장에 샤드 하나씩 돌아 샤드 수 = 고른 GPU 수. 27B: 고른 GPU 들에 모델 하나를 나눠 올린다. 버튼의 숫자는 지금 쓰는 메모리 / 전체(GB)와 사용률이다.">GPU 번호<input type="text" id="r-gpus" size="14" placeholder="예: 1,2,5"></label>
+      <span class="gpick" id="r-gpick"></span>
       <label>메모<input type="text" id="r-memo" size="26" placeholder="이 실행이 무엇을 시험하는지"></label>
       <button class="primary" id="r-go">실행</button>
     </div>
@@ -675,6 +669,7 @@ button.primary kbd{color:#000}
       <button class="primary" id="ag-load">불러오기</button>
       <span id="ag-status" class="muted"></span>
     </div>
+    <div id="ag-auto" class="row" style="margin-top:10px"></div>
   </div>
   <div id="ag-body"></div>
 </section>
@@ -737,6 +732,8 @@ button.primary kbd{color:#000}
     </div>
     <div class="row" style="margin-top:10px">
       <label>모델<select id="sg-model" style="min-width:280px"></select></label>
+      <label title="사용할 GPU 번호(nvidia-smi 번호)를 쉼표로 적거나 아래 버튼으로 고릅니다. 8B: GPU 한 장에 샤드 하나씩 돌아 샤드 수 = 고른 GPU 수. 27B: 고른 GPU 들에 모델 하나를 나눠 올린다. 버튼의 숫자는 지금 쓰는 메모리 / 전체(GB)와 사용률이다.">GPU 번호<input type="text" id="sg-gpus" size="14" placeholder="예: 1,2,5"></label>
+      <span class="gpick" id="sg-gpick"></span>
       <label>분류 체계<select id="sg-scene"></select></label>
       <label title="클립을 어디서 읽을지. nas = NAS 청크 zip, local = pav_sample">
         데이터 소스<select id="sg-data">
@@ -763,6 +760,8 @@ button.primary kbd{color:#000}
         <input type="checkbox" id="sg-difficulty" checked> 날씨 4축 켜기</label>
       <label class="chk" title="날씨 4축만 추론한다. edge-case 탐지(VERDICT/CLASSES)와 클래스 점수를 전부 빼고, 프롬프트를 날씨 전용으로 바꾼다.">
         <input type="checkbox" id="sg-diffonly"> 날씨만 추론</label>
+      <label class="chk" title="날씨 단계 끝(JSON 맨 끝 칸)에 비/눈/안개 태그(rain/snow/fog)를 함께 받는다(--weather-tags). 앞의 클래스/점수/날씨 4축 생성에는 끼어들지 않지만 지시문이 늘어 프롬프트는 바뀐다. 날씨 4축이나 날씨만 추론을 켰을 때만 넘긴다.">
+        <input type="checkbox" id="sg-wtags"> 비/눈/안개 태그</label>
       <label class="chk" title="Unknown 클래스(예상 못한 동적 객체 / 주행 환경, scene_category 에서 &quot;unknown&quot;: true)를 클래스 메뉴에 넣는다(--unknown-classes). 끄면 기존 클래스만 찾는다. 켜면 프롬프트가 약 1,700자 길어지고, GT 에 Unknown 이 없으면 그 예측은 오탐으로 세진다.">
         <input type="checkbox" id="sg-unknown" checked> Unknown 클래스 찾기</label>
       <label title="다룰 상위 클래스(--group). 하나를 고르면 그 상위 클래스의 클래스만 찾고 점수도 그것 하나만 매긴다. 채점도 GT 를 같은 범위로 줄여서 한다.">상위 클래스<select id="sg-group"><option value="all">All</option><option value="dynamic_object">Dynamic object</option><option value="driving_environment">Driving environment</option></select></label>
@@ -835,14 +834,16 @@ button.primary kbd{color:#000}
         <input type="checkbox" id="n-difficulty" checked> 날씨 4축 켜기</label>
       <label class="chk" title="날씨 4축만 추론한다. edge-case 탐지(VERDICT/CLASSES)와 클래스 점수를 전부 빼고, 프롬프트를 날씨 전용으로 바꾼다.">
         <input type="checkbox" id="n-diffonly"> 날씨만 추론</label>
+      <label class="chk" title="날씨 단계 끝(JSON 맨 끝 칸)에 비/눈/안개 태그(rain/snow/fog)를 함께 받는다(--weather-tags). 앞의 클래스/점수/날씨 4축 생성에는 끼어들지 않지만 지시문이 늘어 프롬프트는 바뀐다. 날씨 4축이나 날씨만 추론을 켰을 때만 넘긴다.">
+        <input type="checkbox" id="n-wtags"> 비/눈/안개 태그</label>
       <label class="chk" title="Unknown 클래스(예상 못한 동적 객체 / 주행 환경, scene_category 에서 &quot;unknown&quot;: true)를 클래스 메뉴에 넣는다(--unknown-classes). 끄면 기존 클래스만 찾는다. 켜면 프롬프트가 약 1,700자 길어지고, GT 에 Unknown 이 없으면 그 예측은 오탐으로 세진다.">
         <input type="checkbox" id="n-unknown" checked> Unknown 클래스 찾기</label>
       <label title="다룰 상위 클래스(--group). 하나를 고르면 그 상위 클래스의 클래스만 찾고 점수도 그것 하나만 매긴다. 채점도 GT 를 같은 범위로 줄여서 한다.">상위 클래스<select id="n-group"><option value="all">All</option><option value="dynamic_object">Dynamic object</option><option value="driving_environment">Driving environment</option></select></label>
       <label title="장르별 위험 구간(--time-spans). 이름을 댄 장르마다 시간 구간을 나눠 구간별 위험도 0~4 를 받고, 시각화 영상 재생 바 위에 점수별 색 띠로 그린다. inline: 1차 답변 JSON 에 칸을 넣는다(원본 프롬프트가 바뀌어 장르/점수 판단이 달라질 수 있다). followup: 1차 답변이 끝난 뒤 같은 대화에 이어 묻는다(1차 결과 그대로, 클립당 약 1초 추가). 끔: 구간을 묻지 않는다.">위험 구간<select id="n-tspans"><option value="inline" selected>inline</option><option value="followup">followup</option><option value="">끔</option></select></label>
       <label class="chk" title="1차 추론 중 모델이 영상의 어디를 봤는지 어텐션을 기록한다(--attn-timeline). 시각화 영상에서 원본 오른쪽에 답 전체 기준 공간 히트맵(평균 대비, 1초마다 바뀜)을 나란히 그리고, 재생 바 아래에 장르별 시간 히트맵을 그린다. 프롬프트와 출력은 그대로이고 추론이 약 16% 느려진다. 어텐션은 '어디를 봤나'이지 '그것 때문에 판단했나'가 아니다.">
         <input type="checkbox" id="n-attn"> 어텐션 히트맵</label>
-      <label id="n-gpuwrap" class="hide">GPU<input type="text" id="n-gpus" value="0,1,2" size="8"></label>
-      <label id="n-shardwrap">샤드 수<input type="number" id="n-shards" value="8" min="1" max="8" size="2"></label>
+      <label title="사용할 GPU 번호(nvidia-smi 번호)를 쉼표로 적거나 아래 버튼으로 고릅니다. 8B: GPU 한 장에 샤드 하나씩 돌아 샤드 수 = 고른 GPU 수. 27B: 고른 GPU 들에 모델 하나를 나눠 올린다. 버튼의 숫자는 지금 쓰는 메모리 / 전체(GB)와 사용률이다.">GPU 번호<input type="text" id="n-gpus" size="14" placeholder="예: 1,2,5"></label>
+      <span class="gpick" id="n-gpick"></span>
       <label>메모<input type="text" id="n-memo" size="26" placeholder="이 실행이 무엇을 시험하는지"></label>
       <button class="primary" id="n-go">실행</button>
     </div>
@@ -885,7 +886,8 @@ button.primary kbd{color:#000}
             <option value="all">전체</option>
             <option value="labeled">라벨 완료</option>
             <option value="mine">내가 라벨한</option>
-            <option value="claimed">작업 중</option></select></label>
+            <option value="claimed">작업 중</option>
+            <option value="auto">오토라벨(미검수)</option></select></label>
           <label>할당<select id="nl-assignee">
             <option value="">전체</option>
             <option value="@me">내 할당</option>
@@ -969,15 +971,25 @@ function opts(sel, arr, val) {
    F5 를 누를 때마다 처음 탭으로 튕겨 나간다. localStorage 를 쓰는 이유는
    이게 이 브라우저에만 남으면 되는 값이고, 서버에 둘 만한 것이 아니기
    때문이다(사람마다 보던 탭이 다르다). */
-const TAB_KEY = 'edgegui.tab';
+const TAB_KEY = 'edgegui.tab', GROUP_KEY = 'edgegui.tabgroup.';
+// 머리줄 높이(하위 탭 줄이 생기고 폭에 따라 줄이 꺾여 달라진다). 고정 블록
+// ([NAS 라벨링]의 라벨 / 평가 기준)이 머리줄 밑에 숨지 않게 --hdr-h 로 알려 준다.
+new ResizeObserver(([e]) => document.documentElement.style.setProperty(
+  '--hdr-h', Math.ceil(e.target.getBoundingClientRect().height) + 'px')).observe($('header'));
 
 function showTab(name, opt) {
   const btn = $$('nav button').find(b => b.dataset.tab === name);
   if (!btn) return false;
-  $$('nav button').forEach(x => x.classList.toggle('on', x === btn));
+  // 하위 탭이면 그 묶음 버튼도 켜고 그 묶음의 하위 탭 줄만 보인다.
+  const sub = btn.closest('.subnav'), group = sub ? sub.dataset.group : null;
+  $$('nav button[data-tab]').forEach(x => x.classList.toggle('on', x === btn));
+  $$('#topnav button[data-group]').forEach(x => x.classList.toggle('on', x.dataset.group === group));
+  $$('.subnav').forEach(n => n.classList.toggle('hide', n.dataset.group !== group));
+  if (group) { try { localStorage.setItem(GROUP_KEY + group, name); } catch (e) {} }
   $$('main > section').forEach(s =>
     s.classList.toggle('hide', s.id !== 'tab-' + name));
   if (name === 'run' || name === 'nas') refreshJobs();
+  if (['run', 'nas', 'single'].includes(name) && typeof refreshGpus === 'function') refreshGpus();
   if (name === 'nas' && typeof refreshNasScope === 'function') refreshNasScope();
   if (!opt || opt.remember !== false) {
     // 사생활 보호 모드처럼 저장이 막힌 브라우저에서도 탭 전환 자체는
@@ -987,13 +999,26 @@ function showTab(name, opt) {
   return true;
 }
 
-$$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$$('nav button[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+// 묶음 버튼: 그 묶음에서 마지막으로 연 하위 탭(없으면 첫 탭)을 연다. 하위 탭 버튼을
+// 누른 것처럼 click 한다 - 탭마다 click 에 걸어 둔 시작 처리([NAS 라벨링])가 돈다.
+$$('#topnav button[data-group]').forEach(b => b.onclick = () => {
+  const g = b.dataset.group, tabs = $$(`.subnav[data-group="${g}"] button[data-tab]`);
+  let last = null;
+  try { last = localStorage.getItem(GROUP_KEY + g); } catch (e) {}
+  const t = tabs.find(x => x.dataset.tab === last && !x.classList.contains('hide'))
+    || tabs.find(x => !x.classList.contains('hide'));
+  if (t) t.click();
+});
 
 function restoreTab() {
   let saved = null;
   try { saved = localStorage.getItem(TAB_KEY); } catch (e) {}
-  // 저장된 탭이 사라졌거나(이름 변경) 값이 없으면 현재 표시 중인 탭을 둔다.
-  if (saved) showTab(saved, { remember: false });
+  // 저장된 탭이 사라졌거나(이름 변경) 값이 없으면 현재 표시 중인 탭을 둔다 - 그때도
+  // showTab 을 거쳐야 묶음 버튼과 하위 탭 줄이 켜진다.
+  const cur = ($$('main > section').find(s => !s.classList.contains('hide')) || {}).id;
+  if (!(saved && showTab(saved, { remember: false })) && cur)
+    showTab(cur.replace(/^tab-/, ''), { remember: false });
 }
 
 /* 마지막으로 연 행 표시. 검색 결과가 길면 팝업을 닫았을 때 어디까지 봤는지
@@ -1063,7 +1088,6 @@ async function boot() {
   $('#sp-diffrow').insertAdjacentHTML('beforeend', diffInputs('sp'));
   $('#ns-diffrow').insertAdjacentHTML('beforeend', diffInputs('ns'));
   // 채점 쪽은 [NAS 라벨링] 결과도 고를 수 있다. 라벨 편집은 고쳐도 되는 파일만 준다.
-  opts($('#l-file'), BOOT.labels, BOOT.default_labels);
   for (const s of ['#ev-labels', '#s-labels', '#r-labels'])
     opts($(s), BOOT.eval_labels || BOOT.labels, BOOT.default_labels);
   opts($('#sg-labels'), [['', '(자동)'], ...(BOOT.eval_labels || BOOT.labels)], '');
@@ -1091,6 +1115,9 @@ async function boot() {
     opts($(s), BOOT.models.map(m => [m.id, m.label]));
   $('#hdr').textContent = `${BOOT.runs.length}개 실행 · 라벨 ${BOOT.labels.length}종`;
   await loadTax();
+  await refreshGpus();
+  $('#sg-model').addEventListener('change', () => { gpuOnModel('sg'); sgPreview(); });
+  gpuOnModel('sg');
   onModelChange();
   onNasModelChange();
   if (BOOT.nas_clips)
@@ -1102,13 +1129,10 @@ async function loadTax(scene) {
   TAX = j.classes;
   const html = TAX.map(c =>
     `<span class="pill" data-cat="${esc(c.name)}">${esc(c.name)}</span>`).join(' ');
-  $('#s-cats').innerHTML = html; $('#l-cats').innerHTML = html;
+  $('#s-cats').innerHTML = html;
   $('#ns-cats').innerHTML = html;
-  $$('#s-cats .pill,#l-cats .pill,#ns-cats .pill').forEach(p =>
+  $$('#s-cats .pill,#ns-cats .pill').forEach(p =>
     p.onclick = () => p.classList.toggle('on'));
-  // 점수는 클래스가 아니라 묶음(Dynamic object 등)마다 하나라, 클래스를
-  // 켜고 끄는 것과 무관하게 묶음 칸을 늘 그려 둔다.
-  renderLabelScores({});
 }
 
 /* ---------- 1. 평가 ---------- */
@@ -1328,10 +1352,11 @@ function showModal(html) {
 }
 function closeModal() { $('#modal').innerHTML = ''; }
 window.closeModal = closeModal;
+// [라벨 씬 검색]의 "이 클립 라벨 편집": 검색에 쓴 라벨 파일의 라벨링 화면에서 연다
+// (test_label_*.json -> [로컬 라벨링], nas_labels/<id>/labels.json -> [NAS 라벨링]).
 window.editLabel = u => {
   closeModal();
-  $$('nav button').find(b => b.dataset.tab === 'label').click();
-  $('#l-uuid').value = u; $('#l-load').click();
+  if (window.nlOpen) window.nlOpen($('#s-labels').value || BOOT.default_labels, u);
 };
 
 /* ---------- 2. 검색 ---------- */
@@ -1415,86 +1440,6 @@ $('#s-csv').onclick = () => {
   const blob = new Blob([head + '\n' + body], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'search_result.csv'; a.click();
-};
-
-/* ---------- 3. 라벨 편집 ---------- */
-$('#l-load').onclick = async () => {
-  const u = $('#l-uuid').value.trim();
-  if (!u) return toast('uuid 를 입력하세요');
-  try {
-    const d = await api(`/api/clip?uuid=${u}&labels=${encodeURIComponent($('#l-file').value)}`);
-    const t = d.truth;
-    $('#l-status').textContent = t ? '기존 라벨을 불러왔습니다' : '새 라벨입니다(저장 시 추가)';
-    $('#l-note').value = t?.note ?? '';
-    // 저장 때 그대로 다시 쓰이는 칸들 - 불러오지 않으면 기본값이 덮어쓴다.
-    $('#l-infl').value = String(!!t?.influenced_ego);
-    $('#l-night').value = String(!!t?.is_night);
-    $('#l-weather').value = (t?.rain_snow_fog || []).join(', ');
-    $$('#l-cats .pill').forEach(p =>
-      p.classList.toggle('on', (t?.classes || []).includes(p.dataset.cat)));
-    renderLabelScores(t?.scores || {});
-    const v = d.source_video || d.video;
-    // NAS 모드면 source_video 가 "clip/<uuid>" 다. 파일이 아니라 /clip
-    // 엔드포인트라 /media 로 보내면 404 가 난다(openClip 과 같은 분기).
-    const vsrc = v && v.startsWith('clip/') ? '/' + v
-      : `/media?path=${encodeURIComponent(v || '')}`;
-    $('#l-preview').innerHTML = v
-      ? `<video controls src="${vsrc}"></video>`
-      : '<span class="muted">이 uuid 의 영상을 찾지 못했습니다.</span>';
-  } catch (e) { toast(e.message); }
-};
-// 클래스 이름을 DOM id 로 쓸 수 있게 바꾼다(공백/괄호 때문에).
-function cssId(name) { return name.replace(/[^A-Za-z0-9]/g, '_'); }
-// 묶음 이름들(분류 체계의 scenario, 메뉴 순서) - 라벨의 묶음 점수 키다.
-function groupNames() { return [...new Set(TAX.map(c => c.scenario))]; }
-
-function renderLabelScores(scores) {
-  // 묶음마다 0~4 칸 하나. 0 은 "그 묶음의 클래스 없음", 비워 두면 아직 안
-  // 매긴 것(null)으로 저장해 0 과 구분한다.
-  $('#l-scores').innerHTML = groupNames().map(g => {
-    const v = scores[g];
-    return `<label style="margin-right:10px">${esc(g)}(0-4)
-      <input type="number" id="l-sc-${cssId(g)}" min="0" max="4" size="2"
-             value="${v != null && v >= 0 ? v : ''}" placeholder="-"></label>`;
-  }).join('');
-}
-
-$('#l-save').onclick = async () => {
-  const u = $('#l-uuid').value.trim();
-  if (!u) return toast('uuid 를 입력하세요');
-  const patch = {
-    // classes 는 그 클립에 나온 클래스 이름 리스트다. 점수는 묶음마다
-    // 최상위 키로 따로 보낸다(아래 ...groupScores).
-    classes: $$('#l-cats .pill.on').map(p => p.dataset.cat),
-    ...Object.fromEntries(groupNames().map(g => {
-      const el = $('#l-sc-' + cssId(g));
-      return [g, el && el.value !== '' ? +el.value : null];
-    })),
-    influenced_ego: $('#l-infl').value === 'true',
-    is_night: $('#l-night').value === 'true',
-    // 라벨의 weather 는 날씨 4축 점수라 여기서 쓰지 않는다(gui_server LABEL_FIELDS).
-    rain_snow_fog: $('#l-weather').value.split(',').map(s => s.trim()).filter(Boolean),
-    note: $('#l-note').value,
-  };
-  try {
-    await api('/api/label', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ labels: $('#l-file').value, uuid: u, patch })
-    });
-    toast('저장했습니다 (.bak 백업 생성)');
-    $('#l-status').textContent = '저장됨 ' + new Date().toLocaleTimeString();
-  } catch (e) { toast(e.message); }
-};
-$('#l-del').onclick = async () => {
-  const u = $('#l-uuid').value.trim();
-  if (!u || !confirm(`${u} 라벨을 삭제할까요?`)) return;
-  try {
-    const j = await api('/api/label', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ labels: $('#l-file').value, uuid: u, delete: true })
-    });
-    toast(j.deleted ? '삭제했습니다' : '해당 uuid 가 없습니다');
-  } catch (e) { toast(e.message); }
 };
 
 /* ---------- 4. 클래스 정의 ---------- */
@@ -1587,9 +1532,7 @@ function syncVpc(prefix) {
   $('#' + prefix + '-vpcwrap').style.opacity = on ? '1' : '.45';
 }
 function onModelChange() {
-  const is27 = $('#r-model').value.includes('27B');
-  $('#r-gpuwrap').classList.toggle('hide', !is27);
-  $('#r-shardwrap').classList.toggle('hide', is27);
+  gpuOnModel('r');
   previewCmd();
 }
 function previewCmd() {
@@ -1597,7 +1540,7 @@ function previewCmd() {
   const m = $('#r-model').value, is27 = m.includes('27B');
   const parts = is27 ? ['bash run_labeled_27b.sh', '--gpus ' + $('#r-gpus').value,
                         '--model ' + m]
-                     : ['bash run_labeled_8b.sh', '--num-shards ' + $('#r-shards').value];
+                     : ['bash run_labeled_8b.sh', '--gpus ' + $('#r-gpus').value];
   parts.push('--labels ' + $('#r-labels').value);
   parts.push('--scene-json ' + $('#r-scene').value);
   if ($('#r-ego').value === '1') parts.push('--use-egomotion');
@@ -1612,6 +1555,8 @@ function previewCmd() {
   } else if ($('#r-difficulty').checked) {
     parts.push('--weather');
   }
+  if ($('#r-wtags').checked && ($('#r-diffonly').checked || $('#r-difficulty').checked))
+    parts.push('--weather-tags');
   if ($('#r-unknown').checked && !$('#r-diffonly').checked) parts.push('--unknown-classes');
   if ($('#r-group').value !== 'all' && !$('#r-diffonly').checked) parts.push('--group ' + $('#r-group').value);
   if ($('#r-tspans').value && !$('#r-diffonly').checked) parts.push('--time-spans ' + $('#r-tspans').value);
@@ -1620,7 +1565,7 @@ function previewCmd() {
   $('#r-cmd').textContent = '$ ' + parts.join(' ');
 }
 ['#r-model', '#r-labels', '#r-scene', '#r-traj', '#r-ego', '#r-viz', '#r-vlayout', '#r-data',
- '#r-vpc', '#r-difficulty', '#r-diffonly', '#r-unknown', '#r-group', '#r-tspans', '#r-attn', '#r-gpus', '#r-shards', '#r-memo'].forEach(s => {
+ '#r-vpc', '#r-difficulty', '#r-diffonly', '#r-wtags', '#r-unknown', '#r-group', '#r-tspans', '#r-attn', '#r-gpus', '#r-memo'].forEach(s => {
   $(s).addEventListener('input', previewCmd); $(s).addEventListener('change', previewCmd);
 });
 $('#r-model').addEventListener('change', onModelChange);
@@ -1672,9 +1617,7 @@ function nasClipsText() {
   return n ? n.toLocaleString() + ' 클립' : '전체';
 }
 function onNasModelChange() {
-  const is27 = $('#n-model').value.includes('27B');
-  $('#n-gpuwrap').classList.toggle('hide', !is27);
-  $('#n-shardwrap').classList.toggle('hide', is27);
+  gpuOnModel('n');
   previewNasCmd();
 }
 function previewNasCmd() {
@@ -1683,7 +1626,7 @@ function previewNasCmd() {
   const parts = is27 ? ['bash run_nas_nvidia_27b.sh', '--gpus ' + $('#n-gpus').value,
                         '--model ' + m]
                      : ['bash run_nas_nvidia_8b.sh',
-                        '--num-shards ' + $('#n-shards').value, '--model ' + m];
+                        '--gpus ' + $('#n-gpus').value, '--model ' + m];
   parts.push('--scene-json ' + $('#n-scene').value);
   // 범위를 좁히면 서버가 uuid 목록을 만들고 클립 수 제한도 그 목록에서 자른다.
   const sc = $('#n-scope').value;
@@ -1703,6 +1646,8 @@ function previewNasCmd() {
   } else if ($('#n-difficulty').checked) {
     parts.push('--weather');
   }
+  if ($('#n-wtags').checked && ($('#n-diffonly').checked || $('#n-difficulty').checked))
+    parts.push('--weather-tags');
   if ($('#n-unknown').checked && !$('#n-diffonly').checked) parts.push('--unknown-classes');
   if ($('#n-group').value !== 'all' && !$('#n-diffonly').checked) parts.push('--group ' + $('#n-group').value);
   if ($('#n-tspans').value && !$('#n-diffonly').checked) parts.push('--time-spans ' + $('#n-tspans').value);
@@ -1747,7 +1692,7 @@ async function refreshNasScope() {
 }
 $('#n-data').addEventListener('change', refreshNasScope);
 ['#n-model', '#n-scene', '#n-limit', '#n-scope', '#n-traj', '#n-ego', '#n-viz', '#n-vlayout', '#n-data',
- '#n-vpc', '#n-difficulty', '#n-diffonly', '#n-unknown', '#n-group', '#n-tspans', '#n-attn', '#n-gpus', '#n-shards', '#n-memo'].forEach(s => {
+ '#n-vpc', '#n-difficulty', '#n-diffonly', '#n-wtags', '#n-unknown', '#n-group', '#n-tspans', '#n-attn', '#n-gpus', '#n-memo'].forEach(s => {
   $(s).addEventListener('input', previewNasCmd); $(s).addEventListener('change', previewNasCmd);
 });
 $('#n-model').addEventListener('change', onNasModelChange);
@@ -1773,11 +1718,12 @@ $('#n-go').onclick = async () => {
         data: $('#n-data').value,
         difficulty: $('#n-difficulty').checked,
         difficulty_only: $('#n-diffonly').checked,
+        weather_tags: $('#n-wtags').checked,
         unknown_classes: $('#n-unknown').checked,
         group: $('#n-group').value,
         time_spans: $('#n-tspans').value,
         attn_timeline: $('#n-attn').checked,
-        gpus: $('#n-gpus').value, shards: +$('#n-shards').value,
+        gpus: $('#n-gpus').value,
         memo: $('#n-memo').value,
       })
     });
@@ -1798,11 +1744,12 @@ $('#r-go').onclick = async () => {
         data: $('#r-data').value,
         difficulty: $('#r-difficulty').checked,
         difficulty_only: $('#r-diffonly').checked,
+        weather_tags: $('#r-wtags').checked,
         unknown_classes: $('#r-unknown').checked,
         group: $('#r-group').value,
         time_spans: $('#r-tspans').value,
         attn_timeline: $('#r-attn').checked,
-        gpus: $('#r-gpus').value, shards: +$('#r-shards').value,
+        gpus: $('#r-gpus').value,
         memo: $('#r-memo').value,
       })
     });
@@ -1829,6 +1776,89 @@ $('#r-go').onclick = async () => {
   }
 })();
 
+/* ---------- GPU 고르기 ----------
+   세 추론 탭이 GPU 를 번호(nvidia-smi 번호)로 받는다. 입력칸 옆 버튼은 서버의
+   nvidia-smi 결과로 만들고, 누르면 그 번호를 넣고 뺀다. nvidia-smi 가 못 읽는
+   번호(버스에서 떨어진 GPU 등)는 점선 버튼으로 보이고 고를 수 없다.
+   고른 값은 탭과 모델 크기(8B/27B)별로 이 브라우저에 기억한다. */
+let GPU_INFO = null;
+const GPU_MODEL = { r: '#r-model', n: '#n-model', sg: '#sg-model' };
+const gpuIs27 = p => ($(GPU_MODEL[p]).value || '').includes('27B');
+const gpuKey = p => `edgegui.gpus.${p}.${gpuIs27(p) ? '27b' : '8b'}`;
+const gpuList = p => ($(`#${p}-gpus`).value || '').split(/[,\s]+/).filter(x => /^\d+$/.test(x)).map(Number);
+function gpuDefault(p) {
+  const gs = GPU_INFO && GPU_INFO.ok ? GPU_INFO.gpus : [];
+  if (!gs.length) return '';
+  if (p === 'sg' && !gpuIs27(p))          // 단일 클립 8B: 가장 한가한 한 장
+    return String([...gs].sort((a, b) => a.mem_used - b.mem_used)[0].index);
+  const ids = gs.map(g => g.index);
+  return (gpuIs27(p) ? ids.slice(0, 3) : ids).join(',');
+}
+function gpuOnModel(p) {
+  let saved = null;
+  try { saved = localStorage.getItem(gpuKey(p)); } catch (e) {}
+  $(`#${p}-gpus`).value = saved || gpuDefault(p);
+  renderGpuPick(p);
+}
+function gpuSet(p, list) {
+  $(`#${p}-gpus`).value = [...new Set(list)].sort((a, b) => a - b).join(',');
+  try { localStorage.setItem(gpuKey(p), $(`#${p}-gpus`).value); } catch (e) {}
+  renderGpuPick(p);
+  $(`#${p}-gpus`).dispatchEvent(new Event('change'));
+}
+function renderGpuPick(p) {
+  const box = $(`#${p}-gpick`);
+  if (!box) return;
+  const sel = new Set(gpuList(p)), I = GPU_INFO;
+  if (!I) { box.innerHTML = ''; return; }
+  if (!I.ok) { box.innerHTML = `<span class="ghint" style="color:var(--warn)">${esc(I.error || 'GPU 정보를 못 읽었습니다')}</span>`; return; }
+  const by = new Map(I.gpus.map(g => [g.index, g]));
+  const top = Math.max(...I.gpus.map(g => g.index), ...sel, 0);
+  let html = '';
+  for (let i = 0; i <= top; i++) {
+    const g = by.get(i), on = sel.has(i);
+    if (!g) {
+      html += `<button type="button" class="gchip dead${on ? ' on' : ''}" data-i="${i}" title="GPU ${i}: nvidia-smi 가 읽지 못합니다(버스에서 떨어졌거나 없음). 고를 수 없습니다.">${i}<small>✕</small></button>`;
+      continue;
+    }
+    const gb = x => (x / 1024).toFixed(x < 10240 ? 1 : 0);
+    const busy = g.mem_used > 1024 || g.procs > 0;
+    html += `<button type="button" class="gchip${on ? ' on' : ''}${busy ? ' busy' : ''}" data-i="${i}"
+      title="GPU ${i} · ${esc(g.name)} · 메모리 ${gb(g.mem_used)}/${gb(g.mem_total)} GB · 사용률 ${g.util ?? '?'}% · 프로세스 ${g.procs}개">${i}<small>${gb(g.mem_used)}/${gb(g.mem_total)}G${g.util != null ? ' ' + g.util + '%' : ''}</small></button>`;
+  }
+  const n = sel.size, is27 = gpuIs27(p);
+  const hint = !n ? 'GPU 를 고르세요'
+    : is27 ? `→ 모델 하나를 ${n}장에 나눠 올림`
+    : p === 'sg' ? `→ ${[...sel].sort((a, b) => a - b)[0]}번 한 장만 씀`
+    : `→ 샤드 ${n}개 (GPU 한 장에 하나)`;
+  box.innerHTML = html + `<span class="ghint">${hint}</span>`;
+  box.querySelectorAll('.gchip').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, cur = new Set(gpuList(p));
+    if (b.classList.contains('dead') && !cur.has(i)) return toast(`GPU ${i} 은(는) 지금 쓸 수 없습니다`);
+    if (p === 'sg' && !gpuIs27(p)) return gpuSet(p, [i]);      // 단일 클립 8B 는 한 장
+    cur.has(i) ? cur.delete(i) : cur.add(i);
+    gpuSet(p, [...cur]);
+  });
+}
+async function refreshGpus() {
+  try { GPU_INFO = await api('/api/gpus'); } catch (e) { GPU_INFO = null; }
+  for (const p of Object.keys(GPU_MODEL)) {
+    if (!$(`#${p}-gpus`).value) $(`#${p}-gpus`).value = gpuDefault(p);
+    renderGpuPick(p);
+  }
+}
+for (const p of Object.keys(GPU_MODEL)) {
+  const el = $(`#${p}-gpus`);
+  el.addEventListener('input', () => renderGpuPick(p));
+  el.addEventListener('change', () => {
+    try { localStorage.setItem(gpuKey(p), el.value); } catch (e) {}
+  });
+}
+// 탭이 보이는 동안 15초마다 사용량을 다시 읽는다(다른 작업이 GPU 를 잡았는지).
+setInterval(() => {
+  if (!document.hidden && ['r', 'n', 'sg'].some(p => $(`#${p}-gpick`).offsetParent)) refreshGpus();
+}, 15000);
+
 /* ---------- 6. 단일 클립 추론 ----------
    uuid 하나만 돌려 시각화를 본다. 백엔드가 --only-uuids 로 넘기고,
    샤드는 1개로 못박는다(8개면 7개가 놀면서 GPU 만 문다).
@@ -1844,10 +1874,12 @@ function sgOpts() {
     single_uuid: $('#sg-uuid').value.trim(),
     labels: $('#sg-labels').value,
     model: $('#sg-model').value, scene_json: $('#sg-scene').value,
+    gpus: $('#sg-gpus').value,
     data: $('#sg-data').value, traj: $('#sg-traj').value,
     use_egomotion: $('#sg-ego').value === '1',
     difficulty: $('#sg-difficulty').checked,
     difficulty_only: $('#sg-diffonly').checked,
+    weather_tags: $('#sg-wtags').checked,
     unknown_classes: $('#sg-unknown').checked,
     group: $('#sg-group').value,
     time_spans: $('#sg-tspans').value,
@@ -1910,8 +1942,8 @@ async function sgShow(uuid, runDir) {
   $('#sg-open').click();   // 끝나면 바로 띄운다
 }
 
-['#sg-uuid', '#sg-labels', '#sg-vlayout', '#sg-model', '#sg-scene', '#sg-data', '#sg-traj', '#sg-ego',
- '#sg-difficulty', '#sg-diffonly', '#sg-unknown', '#sg-group', '#sg-tspans', '#sg-attn'].forEach(sel => {
+['#sg-uuid', '#sg-labels', '#sg-vlayout', '#sg-gpus', '#sg-model', '#sg-scene', '#sg-data', '#sg-traj', '#sg-ego',
+ '#sg-difficulty', '#sg-diffonly', '#sg-wtags', '#sg-unknown', '#sg-group', '#sg-tspans', '#sg-attn'].forEach(sel => {
   const el = $(sel); if (!el) return;
   el.addEventListener('input', sgPreview); el.addEventListener('change', sgPreview);
 });
@@ -1959,14 +1991,17 @@ function sgPreview() {
   if (!o.single_uuid) { $('#sg-cmd').textContent = ''; return; }
   // 백엔드 build_command 와 같은 뜻을 사람이 읽을 수 있게만 보여준다.
   const nas = o.mode === 'nas';
-  const parts = [nas ? 'run_nas_nvidia_8b.sh' : 'run_labeled_8b.sh',
-                 nas ? '--num-shards 1' : '--num-shards 1',
+  const is27 = o.model.includes('27B'), gl = gpuList('sg');
+  const parts = [is27 ? (nas ? 'run_nas_nvidia_27b.sh' : 'run_labeled_27b.sh')
+                      : (nas ? 'run_nas_nvidia_8b.sh' : 'run_labeled_8b.sh'),
+                 gl.length ? '--gpus ' + (is27 ? gl : gl.slice(0, 1)).join(',') : '--num-shards 1',
                  '--model ' + o.model, '--viz-normal --viz-special'];
   if (o.viz_layout === 'horizontal') parts.push('--viz-layout horizontal');
   if (o.scene_json) parts.push('--scene-json ' + o.scene_json);
   parts.push(...trajFlags(o.traj));
   if (o.use_egomotion) parts.push('--use-egomotion');
   if (o.difficulty) parts.push('--weather');
+  if (o.weather_tags && (o.difficulty || o.difficulty_only)) parts.push('--weather-tags');
   if (o.unknown_classes && !o.difficulty_only) parts.push('--unknown-classes');
   if (o.group !== 'all' && !o.difficulty_only) parts.push('--group ' + o.group);
   if (o.time_spans && !o.difficulty_only) parts.push('--time-spans ' + o.time_spans);
@@ -2182,9 +2217,51 @@ function renderAgg(a) {
     diffTop + diffAxes;
 }
 
+/* 오토라벨: 이 실행의 모델 답을 [NAS 라벨링]의 미검수 오토라벨로 보내거나 거둔다.
+   보내기 전에 서버가 센 수(dry)를 보여 주고 확인을 받는다. */
+async function agAuto(name) {
+  const el = $('#ag-auto');
+  el.innerHTML = '';
+  if (!name) return;
+  let a;
+  try { a = await api('/api/autolabel?name=' + encodeURIComponent(name)); }
+  catch (e) { el.innerHTML = `<span class="muted">${esc(e.message)}</span>`; return; }
+  if (!a.supported) { el.innerHTML = `<span class="muted">오토라벨: ${esc(a.reason)}</span>`; return; }
+  const s = a.summary, n = x => Number(x || 0).toLocaleString();
+  el.innerHTML = `<b>오토라벨</b>
+    <span class="muted">→ [NAS 라벨링] ${esc(a.dataset_name)} · 미검수 ${n(s.pending)} · 검수 ${n(s.reviewed)}
+      (그대로 승인 ${n(s.kept)} / 고침 ${n(s.fixed)})${s.top_fields.length ? ' · 많이 고친 칸: '
+      + s.top_fields.map(([f, k]) => `${esc(f)} ${k}`).join(', ') : ''}</span>
+    <button id="ag-autosend" title="사람 라벨이 없는 클립마다 이 실행의 모델 답을 라벨 양식으로 바꿔 미검수 오토라벨로 넣습니다. GT(labels.json)에는 들어가지 않고, [NAS 라벨링]에서 사람이 저장해야 라벨이 됩니다.">오토라벨로 보내기</button>
+    ${s.pending ? `<button id="ag-autowd" class="danger" title="이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 거둡니다. 검수한 라벨은 그대로입니다.">미검수 ${n(s.pending)}개 거두기</button>` : ''}`;
+  const post = (action, dry) => api('/api/autolabel', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, action, dry }) });
+  $('#ag-autosend').onclick = async () => {
+    try {
+      const d = await post('send', true);
+      const notes = Object.entries(d.notes || {}).map(([k, v]) => `  · ${k}: ${n(v)}`).join('\n');
+      if (!d.send && !d.replace) return toast(`보낼 클립이 없습니다 (이미 보냄 ${n(d.same)}, 사람 라벨 있음 ${n(d.labeled)})`, 5000);
+      if (!confirm(`[NAS 라벨링] ${a.dataset_name} 에 미검수 오토라벨을 넣습니다.\n\n`
+        + `  새로 넣음: ${n(d.send)}\n  다른 실행의 미검수 오토라벨 교체: ${n(d.replace)}\n`
+        + `  건너뜀 - 사람 라벨 있음 ${n(d.labeled)} · 이미 보냄 ${n(d.same)} · 답을 못 읽음 ${n(d.bad)} · 데이터셋에 없음 ${n(d.missing)}`
+        + (notes ? `\n\n변환 알림(클립 수):\n${notes}` : '')
+        + '\n\nGT(labels.json)에는 들어가지 않습니다. 진행할까요?')) return;
+      const r = await post('send', false);
+      toast(`보냈습니다: ${n(r.send + r.replace)}개`, 4000);
+      agAuto(name);
+    } catch (e) { toast(e.message, 5000); }
+  };
+  if ($('#ag-autowd')) $('#ag-autowd').onclick = async () => {
+    if (!confirm(`이 실행이 보낸 미검수 오토라벨 ${n(s.pending)}개를 거둘까요? 검수한 라벨은 그대로입니다.`)) return;
+    try { const r = await post('withdraw', false); toast(`거뒀습니다: ${n(r.withdrawn)}개`); agAuto(name); }
+    catch (e) { toast(e.message, 5000); }
+  };
+}
+
 $('#ag-load').onclick = async () => {
   const name = $('#ag-run').value;
   if (!name) return toast('실행을 선택하세요');
+  agAuto(name);
   $('#ag-status').textContent = '불러오는 중…';
   try {
     const a = await api('/api/aggregate?name=' + encodeURIComponent(name));

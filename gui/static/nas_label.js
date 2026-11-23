@@ -15,14 +15,24 @@ const NL = {
   form: null,         // 입력 중인 값
   manual: {},         // 묶음 점수를 사람이 직접 바꿨나 (아니면 클래스 최댓값을 따라간다)
   dirty: false, inited: false, booting: false,
+  mode: 'nas',        // nas | local (위 MODE_TAB)
   asg: null, asgVer: -1, myTotal: 0, myLeft: 0,   // 분배 현황
+  autoVer: -1,        // 오토라벨이 바뀌면 목록을 다시 받는다
 };
 const LS_DS = 'edgegui.nl.ds', LS_LAST = 'edgegui.nl.last.';
 const LS_RUB = 'edgegui.nl.rubric', LS_RUBLANG = 'edgegui.nl.rubric.lang';
 const AXIS_KO = { illumination: '조도', precipitation: '강수',
   road_surface: '노면', atmospheric_obscurants: '대기 가림' };
 const RSF_KO = { rain: '비', snow: '눈', fog: '안개' };
-const tabOn = () => !$('#tab-nlabel').classList.contains('hide');
+/* 같은 화면을 두 탭이 같이 쓴다: [NAS 라벨링](NAS 원본 데이터셋)과 [로컬 라벨링]
+   (pav_sample + test_label_*.json). 열린 탭으로 화면(#nl-login, #nl-app)을 옮기고
+   그 탭 종류의 데이터셋만 고르게 한다. 상태(로그인, 폭, 평가 기준)는 함께 쓴다. */
+const MODE_TAB = { nas: 'nlabel', local: 'label' };
+const shownMode = () => Object.keys(MODE_TAB).find(m =>
+  !$('#tab-' + MODE_TAB[m]).classList.contains('hide')) || null;
+const tabOn = () => shownMode() === NL.mode;
+const dsOfMode = () => NL.datasets.filter(d => (d.kind || 'nas') === NL.mode);
+const lsDsKey = () => NL.mode === 'local' ? LS_DS + '.local' : LS_DS;
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
@@ -91,12 +101,9 @@ async function boot() {
     $('#nl-app').classList.remove('hide');
     $('#nl-me').textContent = `${NL.me.name} (${NL.me.user})${NL.me.admin ? ' · 관리자' : ''}`;
     $('#nl-assignbtn').textContent = NL.me.admin ? '클립 분배' : '분배 현황';
-    opts($('#nl-ds'), NL.datasets.map(d => [d.id, d.name]));
-    const saved = lsGet(LS_DS);
-    if (saved && NL.datasets.some(d => d.id === saved)) $('#nl-ds').value = saved;
     buildForm();
     renderRubric();
-    await selectDataset($('#nl-ds').value);
+    await enterMode(shownMode() || 'nas', true);
   } finally { NL.booting = false; }
 }
 
@@ -104,9 +111,10 @@ async function boot() {
 async function selectDataset(id) {
   releaseClaim();
   NL.ds = id; NL.cur = null; NL.offset = 0; NL.seq = 0; NL.dirty = false;
-  lsSet(LS_DS, id);
+  lsSet(lsDsKey(), id);
   const d = NL.datasets.find(x => x.id === id) || {};
-  $('#nl-path').innerHTML = `NAS: ${esc(d.nas_path)}<br>서버: ${esc(d.local_path)}`
+  $('#nl-path').innerHTML = (d.kind === 'local' ? `로컬: ${esc(d.local_path)}`
+    : `NAS: ${esc(d.nas_path)}<br>서버: ${esc(d.local_path)}`)
     + `<br>라벨 파일: ${esc(d.labels_file)}`;
   renderEmptyClip();
   NL.asgVer = -1;
@@ -176,6 +184,7 @@ function renderCounts(c) {
     <div><b style="color:var(--ok)">${n(c.labeled)}</b><span>라벨 완료 (${pctv}%)</span></div>
     <div><b style="color:var(--warn)">${n(c.claimed)}</b><span>작업 중</span></div>
     <div><b>${n(c.mine)}</b><span>내가 라벨한</span></div>
+    ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것. GT(labels.json)에는 들어가지 않습니다."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨 미검수</span></div>` : ''}
     ${c.assigned ? `<div title="나에게 할당된 청크의 클립"><b style="color:var(--accent)">${n(c.assigned_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.assigned)}</span></b><span>내 할당 완료</span></div>` : ''}`;
   NL.myTotal = c.assigned || 0;
@@ -193,12 +202,16 @@ function fmtTs(ts, full) {
   return full ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
 }
 function badge(r) {
-  let s = r.labeled ? '<span class="st ok">라벨 완료</span>' : '<span class="st">미라벨</span>';
+  // 오토라벨에서 온 클립은 "오토라벨" 뒤에 상태를 붙인다(검수 후: 오토라벨 라벨 완료).
+  let s = r.auto ? `<span class="st au" title="${r.labeled ? '오토라벨을 사람이 검수해 저장한 클립'
+    : '미검수 오토라벨'} · ${esc(r.auto)}">오토라벨</span>` : '';
+  if (r.labeled) s += (s ? ' ' : '') + '<span class="st ok">라벨 완료</span>';
+  else if (!r.auto) s = '<span class="st">미라벨</span>';
   const c = r.claimed_by;
   if (c) s += ` <span class="st wk" title="${esc(c)} 님이 보고 있습니다">✎ ${esc(c)}</span>`;
   return s;
 }
-const rowsSig = () => JSON.stringify(NL.rows.map(r => [r.uuid, r.rev, r.claimed_by, r.assignee]));
+const rowsSig = () => JSON.stringify(NL.rows.map(r => [r.uuid, r.rev, r.claimed_by, r.assignee, r.auto]));
 function asgTag(a) {
   if (!a) return '';
   const me = NL.me && a === NL.me.user;
@@ -227,7 +240,7 @@ function confirmLeave() {
 }
 function renderEmptyClip() {
   $('#nl-player').innerHTML = '<p class="muted">왼쪽 목록에서 클립을 고르거나 [다음 미라벨]을 누르세요.</p>'
-    + '<div class="nl-ctrl"><button class="primary" id="nl-next0">다음 미라벨 클립 열기</button></div>';
+    + `<div class="nl-ctrl"><button class="primary" id="nl-next0">다음 ${nextWord()} 클립 열기</button></div>`;
   $('#nl-next0').onclick = () => goNext();
   $('#nl-hist').innerHTML = '클립을 열면 표시됩니다.';
   fillForm(null);
@@ -239,11 +252,14 @@ async function openClip(uuid, opt = {}) {
   try { d = await nlapi(`clip?ds=${encodeURIComponent(NL.ds)}&uuid=${encodeURIComponent(uuid)}`); }
   catch (e) { if (!opt.quiet) toast(e.message); return false; }
   const same = NL.cur && NL.cur.uuid === uuid;
-  NL.cur = { uuid, rev: d.row.rev, label: d.label, row: d.row, history: d.history, idx: d.idx };
+  NL.cur = { uuid, rev: d.row.rev, label: d.label, row: d.row, history: d.history, idx: d.idx,
+             auto: d.auto || null };
   lsSet(LS_LAST + NL.ds, uuid);
   if (!same) { renderPlayer(); claim(); }
   renderHead();
-  fillForm(d.label);
+  renderAuto();
+  // 사람 라벨이 없고 오토라벨이 있으면 모델 값으로 채워 둔다 - 고치거나 그대로 저장하면 검수 완료.
+  fillForm(d.label || (d.auto && d.auto.label));
   renderHistory();
   $$('#nl-rows tr').forEach(tr => tr.classList.toggle('cur', tr.dataset.u === uuid));
   // scrollIntoView 는 페이지 전체까지 굴려 버린다 - 목록 상자 안에서만 맞춘다.
@@ -266,15 +282,16 @@ function renderPlayer() {
     <div class="nl-ctrl">
       <button id="nl-prev" title="목록 순서상 이전 클립">◀ 이전 클립</button>
       <button id="nl-next" title="목록 순서상 다음 클립">다음 클립 ▶</button>
-      <button class="primary" id="nl-nextu" title="${NL.myTotal ? '내 할당 청크에서' : '미할당 청크에서'} 다음 미라벨 클립. 남이 작업 중인 클립은 건너뜁니다">다음 미라벨${NL.myTotal ? '(내 할당)' : ''} ▶▶</button>
+      <button class="primary" id="nl-nextu" title="${NL.myTotal ? '내 할당 청크에서' : '미할당 청크에서'} 다음 ${nextWord()} 클립. 남이 작업 중인 클립은 건너뜁니다. 상태 필터가 '오토라벨(미검수)'면 미검수 오토라벨 클립으로 갑니다">다음 ${nextWord()}${NL.myTotal ? '(내 할당)' : ''} ▶▶</button>
       <label class="muted" style="margin-left:auto">속도
         <select id="nl-rate">${['0.25', '0.5', '1', '1.5', '2', '4'].map(v =>
           `<option ${v === rate ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="muted"><input type="checkbox" id="nl-loop" checked> 반복</label>
       <a class="pill" href="${src}" download="${esc(u)}.mp4">다운로드</a>
     </div>
+    <div id="nl-auto"></div>
     <div class="nl-sub2"><kbd>Space</kbd> 재생/정지 · <kbd>←</kbd><kbd>→</kbd> 1프레임 이동(재생 중이면 멈춤) ·
-      <kbd>Ctrl+S</kbd> 저장 · <kbd>Ctrl+Enter</kbd> 저장 후 다음 미라벨</div>`;
+      <kbd>Ctrl+S</kbd> 저장 · <kbd>Ctrl+Enter</kbd> 저장 후 다음</div>`;
   const v = $('#nl-video');
   v.playbackRate = +rate; v.loop = true;
   v.onerror = () => {
@@ -300,7 +317,7 @@ function renderHead() {
   $('#nl-head').innerHTML = `
     <span class="mono">${esc(c.uuid)}</span>
     <button class="pill" id="nl-copy" title="uuid 복사">복사</button>
-    ${badge({ labeled: r.labeled })}
+    ${badge({ labeled: r.labeled, auto: r.auto })}
     <span class="muted">#${(c.idx + 1).toLocaleString()} · chunk ${r.chunk}
       · ${r.assignee ? '할당 ' + esc(r.assignee) : '미할당'}</span>
     <div class="nl-sub2" style="flex-basis:100%;margin:0">${info}</div>
@@ -325,9 +342,14 @@ async function goNext(o = {}) {
   // 않은 청크에서만 고른다 - 서로의 몫을 건드리지 않게.
   const scope = o.any ? '' : (NL.myTotal ? 'mine' : 'free');
   if (scope) q.set('scope', scope);
+  const auto = !o.any && reviewMode();
+  if (auto) q.set('kind', 'auto');
   try {
     const j = await nlapi('next?' + q);
-    if (!j.uuid) return toast(scope === 'mine'
+    if (!j.uuid) return toast(auto
+      ? (scope === 'mine' ? '내 할당 청크에 남은 미검수 오토라벨이 없습니다.'
+        : '남은 미검수 오토라벨이 없습니다 (다른 라벨러에게 할당된 클립은 제외)')
+      : scope === 'mine'
       ? '내게 할당된 클립을 모두 라벨링했습니다. 관리자에게 추가 분배를 요청하세요.'
       : '남은 미라벨 클립이 없습니다 (다른 라벨러에게 할당된 클립은 제외)', 5000);
     await openClip(j.uuid, { force: true });
@@ -455,7 +477,7 @@ function buildForm() {
     <textarea id="nl-note" rows="3" placeholder="특이사항"></textarea>
     <div class="nl-btns">
       <button class="primary" id="nl-save">저장 <kbd>Ctrl+S</kbd></button>
-      <button class="primary" id="nl-savenext">저장 후 다음 미라벨 <kbd>Ctrl+↵</kbd></button>
+      <button class="primary" id="nl-savenext">저장 후 다음 <span class="nl-nextw">미라벨</span> <kbd>Ctrl+↵</kbd></button>
       <button id="nl-revert">되돌리기</button>
       <button class="danger" id="nl-del" style="margin-left:auto">라벨 삭제</button>
     </div>`;
@@ -474,7 +496,7 @@ function buildForm() {
   $('#nl-savenext').onclick = () => save(true);
   $('#nl-revert').onclick = () => {
     if (!NL.cur || (NL.dirty && !confirm('입력한 내용을 버리고 저장된 상태로 되돌릴까요?'))) return;
-    fillForm(NL.cur.label);
+    fillForm(NL.cur.label || (NL.cur.auto && NL.cur.auto.label));
   };
   $('#nl-del').onclick = delLabel;
 }
@@ -524,8 +546,15 @@ function fillForm(label) {
 
 function renderForm() {
   const f = NL.form, S = NL.schema;
-  const on = (key, v) => $$(`#nl-form .seg[data-k="${CSS.escape(key)}"] button`).forEach(b =>
-    { b.classList.toggle('on', b.dataset.v === String(v)); b.classList.toggle('zero', b.dataset.v === '0' || b.dataset.v === 'null'); });
+  // 오토라벨이 있는 클립에서 모델 값과 다르게 고친 칸은 모델이 고른 버튼에 표시를 단다.
+  const A = NL.cur && NL.cur.auto && NL.cur.auto.label;
+  const av = key => !A ? undefined
+    : key.startsWith('c:') ? String((A.classes || {})[key.slice(2)] ?? null)
+    : key.startsWith('g:') ? String(A[key.slice(2)] ?? 0)
+    : key.startsWith('w:') ? String((A.weather || {})[key.slice(2)] ?? 0) : undefined;
+  const on = (key, v) => { const m = av(key); $$(`#nl-form .seg[data-k="${CSS.escape(key)}"] button`).forEach(b =>
+    { b.classList.toggle('on', b.dataset.v === String(v)); b.classList.toggle('zero', b.dataset.v === '0' || b.dataset.v === 'null');
+      b.classList.toggle('av', m !== undefined && m !== String(v) && b.dataset.v === m); }); };
   for (const [g, cats] of Object.entries(S.groups)) {
     on('g:' + g, f.groups[g]);
     cats.forEach(c => {
@@ -559,7 +588,8 @@ function markDirty() { NL.dirty = true; updateDirty(); }
 function updateDirty() {
   const r = NL.cur && NL.cur.row;
   $('#nl-dirty').textContent = !NL.cur ? '' : NL.dirty ? '● 저장 안 됨'
-    : (r.labeled ? `저장됨 · rev ${r.rev}` : '아직 저장 전 (기본값: 전부 0)');
+    : r.labeled ? `저장됨 · rev ${r.rev}`
+    : NL.cur.auto ? '오토라벨 값 · 검수 전 (저장하면 확정)' : '아직 저장 전 (기본값: 전부 0)';
 }
 
 function collect() {
@@ -637,7 +667,9 @@ function renderHistory() {
       : ev.changes;
     return `<div class="nl-ev ${ev.action}">
       <div><b>${ACT[ev.action] || ev.action}</b> · rev ${ev.rev} · ${esc(ev.user)} ·
-        <span class="muted">${fmtTs(ev.ts, 1)}</span>${ev.import ? ` · <span class="muted">가져오기 ${esc(ev.import)}</span>` : ''}</div>
+        <span class="muted">${fmtTs(ev.ts, 1)}</span>${ev.import ? ` · <span class="muted">가져오기 ${esc(ev.import)}</span>` : ''}${ev.from_auto
+          ? ` · <span class="st au" title="${esc(ev.from_auto.run)}">오토라벨 검수: ${ev.from_auto.changes.length
+            ? ev.from_auto.changes.length + '칸 고침' : '그대로 승인'}</span>` : ''}</div>
       <ul>${ch.length ? ch.map(c => `<li><span class="mono">${esc(fieldKo(c.field))}</span>
           ${fmtV(c.from)} → ${fmtV(c.to)}</li>`).join('')
         : `<li>${ev.action === 'create' ? '전부 0 (특이사항 없음)' : '바뀐 칸 없음'}</li>`}</ul>
@@ -654,6 +686,12 @@ async function poll() {
     const j = await nlapi(`poll?ds=${encodeURIComponent(NL.ds)}&since=${NL.seq}`);
     NL.claims = j.claims || {};
     if (j.counts) renderCounts(j.counts);
+    if (j.auto_ver !== undefined && j.auto_ver !== NL.autoVer) {
+      // 오토라벨을 보내거나 거뒀다 - 목록의 상태 표시가 달라진다.
+      const first = NL.autoVer === -1;
+      NL.autoVer = j.auto_ver;
+      if (!first) await loadList();
+    }
     if (j.assign_ver !== undefined && j.assign_ver !== NL.asgVer) {
       // 분배가 바뀌었다 - 할당 표시가 달라지므로 목록을 새로 받는다.
       await loadAssign();
@@ -900,6 +938,43 @@ $('#nl-acct').onclick = async () => {
   };
 };
 
+/* ---------- 오토라벨 검수 ----------
+   상태 필터가 '오토라벨(미검수)'면 [다음]과 [저장 후 다음]이 미검수 오토라벨 클립으로
+   간다. 클립의 모델 답(근거 문장, 변환하며 생긴 알림)은 영상 아래 상자에 보인다. */
+const reviewMode = () => $('#nl-status').value === 'auto';
+const nextWord = () => reviewMode() ? '미검수' : '미라벨';
+function syncNextWord() {
+  $$('.nl-nextw').forEach(e => { e.textContent = nextWord(); });
+  const b = $('#nl-nextu');
+  if (b) b.textContent = `다음 ${nextWord()}${NL.myTotal ? '(내 할당)' : ''} ▶▶`;
+  const b0 = $('#nl-next0');
+  if (b0) b0.textContent = `다음 ${nextWord()} 클립 열기`;
+}
+$('#nl-status').addEventListener('change', syncNextWord);
+function renderAuto() {
+  const el = $('#nl-auto'), a = NL.cur && NL.cur.auto;
+  if (!el) return;
+  if (!a) { el.innerHTML = ''; return; }
+  const I = a.info || {}, pending = !NL.cur.row.labeled;
+  const line = (k, v) => v ? `<div><span class="muted">${k}</span> ${esc(v)}</div>` : '';
+  const wr = Object.entries(I.weather_reason || {}).filter(([, v]) => v)
+    .map(([k, v]) => `<li><b>${esc(AXIS_KO[k] || k)}</b> ${esc(v)}</li>`).join('');
+  el.innerHTML = `<details class="nl-autobox" ${pending ? 'open' : ''}>
+    <summary><span class="st au">오토라벨</span> ${pending ? '<b>검수 전</b> - 고치거나 그대로 저장하면 확정됩니다'
+      : '이 클립의 모델 답 (검수 완료)'} <span class="muted mono">${esc(a.run)} · ${esc(a.model || '')}</span></summary>
+    ${(a.notes || []).length ? `<div class="nl-warn">${a.notes.map(esc).join('<br>')}</div>` : ''}
+    <div class="nl-autoinfo">
+      ${line('판정', `${I.verdict || ''}${I.classes ? ' · ' + I.classes.split('|').join(', ') : ''}`)}
+      ${line('특이 요소', I.unusual_elements)}
+      ${line('점수 근거', I.score_reason)}
+      ${line('장면', I.observation)}
+      ${line('자차', I.ego_behavior)}
+      ${wr ? `<div><span class="muted">날씨 근거</span><ul>${wr}</ul></div>` : ''}
+      <div class="muted" style="font-size:11px">비/눈/안개와 note 는 모델이 내지 않아 비어 있습니다.
+        모델 값과 다르게 고친 칸은 모델이 고른 버튼에 보라색 밑줄이 남습니다.</div>
+    </div></details>`;
+}
+
 /* ---------- 단축키 ---------- */
 document.addEventListener('keydown', ev => {
   if (!tabOn() || !NL.cur || $('#modal').innerHTML) return;
@@ -1026,10 +1101,74 @@ function initSashes() {
 }
 initSashes();
 
-/* 탭이 처음 보일 때 시작한다(새로고침으로 이 탭이 복원된 경우 포함). */
-$$('nav button').find(b => b.dataset.tab === 'nlabel')
-  .addEventListener('click', () => init());
-const startIfShown = () => { if (tabOn()) init(); };
+/* 모드(탭) 바꾸기. 화면을 그 탭으로 옮기고 그 종류의 데이터셋을 연다. 저장하지 않은
+   입력이 있으면 묻고, 취소하면 원래 탭으로 돌아간다. */
+let modeBusy = false;
+async function enterMode(mode, first) {
+  if (!first && mode === NL.mode) return;
+  if (!first && NL.dirty && !confirm('저장하지 않은 라벨 변경이 있습니다. 버리고 이동할까요?')) {
+    if (typeof showTab === 'function') showTab(MODE_TAB[NL.mode]);
+    return;
+  }
+  modeBusy = true;
+  try {
+    releaseClaim();
+    NL.cur = null; NL.dirty = false;
+    NL.mode = mode;
+    $('#tab-' + MODE_TAB[mode]).append($('#nl-login'), $('#nl-app'));
+    const local = mode === 'local';
+    // 로컬은 청크가 없어 분배를 쓰지 않는다.
+    $('#nl-assignbtn').classList.toggle('hide', local);
+    $('#nl-assignee').closest('label').classList.toggle('hide', local);
+    if (local) $('#nl-assignee').value = '';
+    $('#nl-login h2').textContent = local ? '로컬 라벨링 로그인' : 'NAS 라벨링 로그인';
+    const list = dsOfMode();
+    opts($('#nl-ds'), list.map(d => [d.id, d.name]));
+    if (!list.length) {
+      $('#nl-path').textContent = local ? '로컬 라벨 파일(test_label_*.json)이 없습니다' : 'NAS 데이터셋이 없습니다';
+      return;
+    }
+    // 처음이면 로컬은 다른 탭들의 기본 라벨 파일(가장 최근에 고친 test_label)로 연다.
+    const saved = lsGet(lsDsKey());
+    const dflt = local && typeof BOOT !== 'undefined' && BOOT && BOOT.default_labels
+      ? 'local.' + String(BOOT.default_labels).replace(/\.json$/, '') : null;
+    const pick = [saved, dflt].find(x => x && list.some(d => d.id === x));
+    if (pick) $('#nl-ds').value = pick;
+    await selectDataset($('#nl-ds').value);
+  } finally { modeBusy = false; }
+}
+/* 탭이 처음 보일 때 시작한다(새로고침으로 이 탭이 복원된 경우 포함). 이미 시작했으면
+   다른 라벨링 탭으로 옮겨 왔는지만 본다. */
+const startIfShown = () => {
+  const m = shownMode();
+  if (!m) return;
+  if (!NL.inited) return init();
+  if (NL.me && NL.schema && !modeBusy && m !== NL.mode) enterMode(m);
+};
+for (const t of Object.values(MODE_TAB)) {
+  const b = $$('nav button').find(x => x.dataset.tab === t);
+  if (b) b.addEventListener('click', startIfShown);
+}
+/* 다른 탭에서 클립 하나를 라벨링 화면으로 연다([라벨 씬 검색]의 "이 클립 라벨 편집").
+   file 은 라벨 파일 이름: test_label_*.json 이면 로컬, nas_labels/<id>/labels.json 이면 NAS. */
+window.nlOpen = async (file, uuid) => {
+  const m = /^nas_labels\/([^/]+)\/labels\.json$/.exec(file || '');
+  const mode = m ? 'nas' : 'local';
+  const id = m ? m[1] : 'local.' + String(file || '').replace(/\.json$/, '');
+  if (typeof showTab === 'function') showTab(MODE_TAB[mode]);
+  for (let i = 0; i < 100 && !(NL.me && NL.schema && NL.mode === mode && !modeBusy); i++) {
+    startIfShown();
+    await new Promise(r => setTimeout(r, 100));
+  }
+  if (NL.mode !== mode) return;
+  if (!NL.datasets.some(d => d.id === id)) return toast(`라벨링 화면에서 다룰 수 없는 라벨 파일입니다: ${file}`, 5000);
+  if (NL.ds !== id) {
+    if (!confirmLeave()) return;
+    $('#nl-ds').value = id;
+    await selectDataset(id);
+  }
+  await openClip(uuid, { force: true });
+};
 setTimeout(startIfShown, 0);
 setInterval(startIfShown, 1000);
 })();

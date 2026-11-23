@@ -112,3 +112,33 @@ def weather_block() -> str:
    These ratings describe conditions, not edge-cases: a clear empty road at
    noon is {WEATHER_MIN} everywhere, and rating it so is the correct answer.
 """
+
+
+# --weather-tags: 비/눈/안개 태그. 라벨 파일의 "rain_snow_fog" 와 같은 세 낱말만
+# 쓴다(nas_labeling.RSF 와 같은 순서).
+#
+# 4축 점수 "뒤"에, JSON 맨 끝 칸으로 묻는다. JSON 필드 순서가 곧 생성 순서라
+# 태그 답이 앞의 클래스/점수/날씨 4축 생성에 끼어들지 않는다 - 바뀌는 것은
+# 이 지시문이 늘어난 입력뿐이다. 태그를 점수 앞에 두면 점수의 근거로 쓰이는
+# 대신 태그 오류가 점수로 번진다; 지금은 기존 추론을 흔들지 않는 쪽을 택했다.
+#
+# snow 는 내리는 눈뿐 아니라 쌓인 눈도 포함한다 - GT 의 snow 클립 26개 중 13개가
+# precipitation 0(쌓이기만 한 눈)이다. rain 은 내리는 비만 - GT 에서 rain
+# 태그 44개 중 precipitation 0 은 1개뿐이고, 젖은 노면만 있는 클립에는 태그가
+# 없다.
+WEATHER_TAGS = ("rain", "snow", "fog")
+
+
+def weather_tags_block() -> str:
+    """날씨 단계 끝에 붙일 태그 지시문."""
+    return """   Last, tag which of rain, snow and fog appear anywhere in the clip, using
+   only these three words: "rain" for rain falling, "snow" for snow falling or
+   snow lying on or beside the road, "fog" for fog or mist that limits how far
+   you can see. Give an empty list when none of them appears.
+"""
+
+
+def weather_tags_field() -> str:
+    """JSON 틀의 태그 칸 한 줄(맨 끝 칸)."""
+    words = ", ".join(f'"{t}"' for t in WEATHER_TAGS)
+    return f' "rain_snow_fog": [<zero or more of {words}>],\n'

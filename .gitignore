@@ -42,6 +42,9 @@ gui/single/
 nas_labels/users.json
 nas_labels/sessions.json
 nas_labels/**/*.tmp
+# 오토라벨(미검수) 기록. 실행 결과에서 언제든 다시 보낼 수 있고, NAS 전체를 보내면
+# 수백 MB 가 된다. 검수한 라벨은 history.jsonl 에 남는다.
+nas_labels/**/auto_history.jsonl
 
 # [NAS 추론] 탭의 추론 범위(라벨링 완료 / Special만)가 만드는 uuid 목록
 gui/scope/

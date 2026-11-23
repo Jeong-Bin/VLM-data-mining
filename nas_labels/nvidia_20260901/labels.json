@@ -1,7 +1,7 @@
 {
   "_meta": {
     "labeled_by": "admin",
-    "date": "2026-11-04",
+    "date": "2026-11-19",
     "source_run": "",
     "guide": "",
     "dataset": "/volume1/OPEN_DATASET/NVIDIA_DATASET/20260901",
@@ -6689,6 +6689,133 @@
         "precipitation": 0,
         "road_surface": 0,
         "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "0012c147-11d8-4ec5-ac16-f3bbcb9ffb28": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [
+        "rain"
+      ],
+      "weather": {
+        "illumination": 2,
+        "precipitation": 2,
+        "road_surface": 2,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "000b7329-1c61-4054-af37-8ae2009fa416": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 1,
+        "road_surface": 2,
+        "atmospheric_obscurants": 1
+      },
+      "note": ""
+    },
+    "001307ee-c10f-4531-bfdc-c4d1faf0d065": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "000298ca-0af5-4df0-91a2-48935e27ba7e": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 2
+      },
+      "Dynamic object": 2,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 2,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "00136444-13b6-4d06-8910-557acbc00c4b": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 2,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "000b1569-11e2-40f6-8ec8-0873635932cb": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "00127d85-4278-49a3-bb5d-21d93c1310e8": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [
+        "rain"
+      ],
+      "weather": {
+        "illumination": 3,
+        "precipitation": 2,
+        "road_surface": 2,
+        "atmospheric_obscurants": 1
       },
       "note": ""
     }

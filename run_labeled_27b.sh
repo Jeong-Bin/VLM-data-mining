@@ -61,6 +61,7 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
                           driving_environment               [TARGET_GROUP]
   --weather                날씨 4축을 0~4 로 함께 매긴다               [WEATHER=1]
   --weather-only           날씨 4축만 추론한다 (탐지/점수 전부 off)    [WEATHER_ONLY=1]
+  --weather-tags           날씨 끝에 rain/snow/fog 태그도 받는다       [WEATHER_TAGS=1]
   --viz-per-class N     클래스마다 최초 N개 클립만 시각화           [VIZ_PER_CAT]
   --clip-fps F              초당 몇 장 뽑을지 (기본 edge_case_mining.py) [CLIP_FPS]
   --clip-max-frames N       클립당 최대 프레임                          [CLIP_MAX_FRAMES]
@@ -98,6 +99,7 @@ while [ $# -gt 0 ]; do
     --weather|--difficulty)  WEATHER=1 ;;
     --weather-only|--difficulty-only)
                              WEATHER_ONLY=1 ;;
+    --weather-tags)          WEATHER_TAGS=1 ;;
     --explain-traj)          EXPLAIN_TRAJ=1 ;;
     --unknown-classes)   UNKNOWN_CATS=1 ;;
     --attn-timeline)        ATTN_TIMELINE=1 ;;
@@ -180,6 +182,7 @@ OPTS="--single-view --num-shards 1 --shard-id 0 --model $MODEL"
 [ "${DIFFICULTY_ONLY:-0}" = "1" ] && WEATHER_ONLY=1
 [ "${WEATHER:-0}" = "1" ]         && OPTS="$OPTS --weather"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
+[ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${EXPLAIN_TRAJ:-0}" = "1" ] && OPTS="$OPTS --explain-traj"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
@@ -246,7 +249,9 @@ fi
   [ -n "${MEMO:-}" ] && echo "[info] memo        : $MEMO"
   echo
 
-  CUDA_VISIBLE_DEVICES="$GPUS" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+  # --gpus 는 nvidia-smi 번호다. CUDA 에는 그 GPU 의 UUID 로 넘긴다(gpu_dev) - 번호로
+    # 넘기면 한 장이 버스에서 떨어졌을 때 CUDA 가 번호를 다시 매겨 엉뚱한 GPU 를 잡는다.
+  CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_devs "$GPUS")" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
     "$PYBIN" -u edge_case_mining.py \
       $OPTS \
       --memo "${MEMO:-}" \

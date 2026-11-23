@@ -10,10 +10,29 @@
 #   다시 매겨서 CUDA_VISIBLE_DEVICES=6 같은 지정이 엉뚱한 GPU 를 가리킨다.
 #   몇 시간 뒤 결과 일부가 비어 있는 걸 보고서야 알게 되므로, 시작 전에 막는다.
 #
-# 검사는 "하나라도 이상하면 전부 거부" 다. 사용할 GPU 만 보지 않는 이유는,
-# 한 장이라도 떨어지면 CUDA 장치 번호가 밀려 나머지 지정도 믿을 수 없기 때문이다.
+# 번호 밀림은 GPU 를 UUID 로 지정해 없앴다(gpu_dev / gpu_devs - 실행 스크립트는
+# CUDA_VISIBLE_DEVICES 에 nvidia-smi 번호 대신 그 GPU 의 UUID 를 넣는다). 그래서
+# 검사는 "고른 GPU 가 멀쩡한가" 다. 다른 GPU 가 떨어져 있으면 경고만 하고 남은
+# GPU 로 돌린다(2026-11-19: GPU 0 하나가 떨어져 전체 추론이 막혔다).
+# 예전처럼 한 장이라도 이상하면 전부 거부하려면 GPU_STRICT=1.
 
 _gpu_err() { echo "[gpu-check] $*" >&2; }
+
+# nvidia-smi 번호 -> GPU UUID. 못 찾으면 번호를 그대로 돌려준다(점검이 먼저 거른다).
+# CUDA_VISIBLE_DEVICES 에 번호를 넣으면 CUDA 가 살아 있는 GPU 만 0 부터 다시 세므로,
+# 한 장이 떨어진 상태에서는 엉뚱한 GPU 를 잡는다. UUID 는 밀리지 않는다.
+gpu_dev() {
+  local u
+  u=$(nvidia-smi --query-gpu=index,uuid --format=csv,noheader 2>/dev/null \
+      | awk -F', ' -v i="$1" '$1==i {print $2}')
+  echo "${u:-$1}"
+}
+# "1,3,5" 또는 "1 3 5" -> "GPU-...,GPU-...,GPU-..."
+gpu_devs() {
+  local g out=()
+  for g in ${1//,/ }; do out+=("$(gpu_dev "$g")"); done
+  (IFS=,; echo "${out[*]}")
+}
 
 gpu_preflight() {
   local want="${1//,/ }"
@@ -28,10 +47,11 @@ gpu_preflight() {
   local phys dead
   phys=$(lspci -d 10de::0300 2>/dev/null | wc -l)
   dead=$(lspci -d 10de::0300 2>/dev/null | grep -i "rev ff")
+  local warn=0
   if [ -n "$dead" ]; then
-    _gpu_err "PCIe 에서 응답하지 않는 GPU 가 있습니다:"
+    _gpu_err "경고: PCIe 에서 응답하지 않는 GPU 가 있습니다(고른 GPU 가 아니면 그대로 진행):"
     echo "$dead" | sed 's/^/             /' >&2
-    bad=1
+    warn=1
   fi
 
   # 2) 이번 부팅에서 GPU 가 버스에서 떨어진 기록. 한 번 떨어지면 재부팅 전에는
@@ -41,9 +61,9 @@ gpu_preflight() {
   xid=$(journalctl -k -b 0 --no-pager 2>/dev/null \
         | grep -E "Xid .*: (79|154),|fallen off the bus" | head -4)
   if [ -n "$xid" ]; then
-    _gpu_err "이번 부팅에서 GPU 가 버스에서 떨어진 기록이 있습니다 (Xid 79):"
+    _gpu_err "경고: 이번 부팅에서 GPU 가 버스에서 떨어진 기록이 있습니다 (Xid 79):"
     echo "$xid" | sed -E 's/^.*kernel: /             /' >&2
-    bad=1
+    warn=1
   fi
 
   # 3) 드라이버 계층: nvidia-smi 가 모든 GPU 를 오류 없이 읽는가.
@@ -52,33 +72,46 @@ gpu_preflight() {
                  --format=csv,noheader 2>&1)
   rc=$?
   if [ $rc -ne 0 ] || echo "$q" | grep -qiE "unknown error|requires reset|unable to determine|ERR!|lost"; then
-    _gpu_err "nvidia-smi 가 GPU 를 정상적으로 읽지 못했습니다 (rc=$rc):"
-    echo "$q" | sed 's/^/             /' >&2
-    bad=1
+    _gpu_err "경고: nvidia-smi 가 일부 GPU 를 읽지 못했습니다 (rc=$rc):"
+    echo "$q" | grep -vE "^[0-9]+, " | sed 's/^/             /' >&2
+    warn=1
   fi
   local seen
   seen=$(echo "$q" | grep -cE "^[0-9]+, ")
   if [ "$phys" -gt 0 ] && [ "$seen" -ne "$phys" ]; then
-    _gpu_err "꽂혀 있는 GPU 는 ${phys}장인데 드라이버가 ${seen}장만 봅니다."
-    bad=1
+    _gpu_err "경고: 꽂혀 있는 GPU 는 ${phys}장인데 드라이버가 ${seen}장만 봅니다."
+    warn=1
   fi
 
   # 4) 요청한 번호가 실제로 있는가.
   local g ok_ids
   ok_ids=$(echo "$q" | grep -oE "^[0-9]+, " | tr -d ', ' | tr '\n' ' ')
+  local line bus
   for g in $want; do
-    if ! echo "$q" | grep -qE "^${g}, "; then
+    line=$(echo "$q" | grep -E "^${g}, ")
+    if [ -z "$line" ]; then
       _gpu_err "GPU ${g} 을(를) 쓸 수 없습니다 (정상으로 보이는 GPU: ${ok_ids:-없음})"
+      bad=1
+      continue
+    fi
+    # "00000000:21:00.0" -> "21:00". Xid 기록은 "PCI:0000:21:00" 형태다.
+    bus=$(echo "$line" | cut -d, -f2 | tr -d ' ' | cut -d: -f2- | cut -d. -f1 | tr 'A-F' 'a-f')
+    if [ -n "$xid" ] && echo "$xid" | tr 'A-F' 'a-f' | grep -q "pci:0000:${bus})"; then
+      _gpu_err "GPU ${g} (PCI ${bus}) 이 이번 부팅에서 버스에서 떨어진 기록이 있어 쓸 수 없습니다"
       bad=1
     fi
   done
+  if [ "${GPU_STRICT:-0}" = "1" ] && [ $warn -ne 0 ]; then
+    _gpu_err "GPU_STRICT=1: 고르지 않은 GPU 의 이상도 거부합니다."
+    bad=1
+  fi
 
   # 5) CUDA 계층: 요청한 GPU 마다 실제로 컨텍스트가 만들어지는가.
   #    nvidia-smi 는 멀쩡한데 CUDA 초기화만 실패하는 경우도 있다. torch 를
   #    부르면 몇 초씩 걸리므로 드라이버 API 를 ctypes 로 직접 친다(1초 남짓).
   if [ $bad -eq 0 ]; then
     local py="${PYBIN:-python3}" out
-    out=$(CUDA_VISIBLE_DEVICES="${1// /,}" "$py" - "$want" 2>&1 <<'PY'
+    out=$(CUDA_VISIBLE_DEVICES="$(gpu_devs "$want")" "$py" - "$want" 2>&1 <<'PY'
 import ctypes, sys
 want = sys.argv[1].split()
 try:
@@ -116,6 +149,8 @@ PY
     _gpu_err "버스에서 떨어진 GPU 는 재부팅해야 돌아옵니다. 재부팅 후 'nvidia-smi -L' 로 ${phys:-8}장이 보이는지 확인하세요."
     return 1
   fi
-  echo "[gpu-check] OK - GPU $(echo $want | tr ' ' ',') 정상 (전체 ${seen}장)"
+  local note=""
+  [ $warn -ne 0 ] && note=" - 다른 GPU 경고는 위 참고"
+  echo "[gpu-check] OK - GPU $(echo $want | tr ' ' ',') 정상 (드라이버가 보는 GPU ${seen}장${note})"
   return 0
 }

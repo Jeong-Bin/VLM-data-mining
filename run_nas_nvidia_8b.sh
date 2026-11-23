@@ -77,6 +77,8 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --gt-labels FILE       시각화 패널에 함께 그릴 정답 라벨             [GT_LABELS]
   --eval-labels FILE     끝나면 이 라벨로 채점한다 (evaluation.log)    [EVAL_LABELS]
   --num-shards N         GPU/shard 개수 (기본 8)                       [NSHARDS]
+  --gpus 1,2,3,4,6,7     쓸 GPU 번호(nvidia-smi 번호). 샤드 수가 이 개수로 정해지고
+                         샤드 k 는 k 번째로 적은 GPU 에서 돈다 (기본: 0..N-1) [GPUS]
   --resume DIR           중단된 실행 폴더를 이어받는다              [RESUME_DIR]
                          끝난 클립(n_frames>0)은 건너뛰고, 영상을 못 읽어
                          n_frames=0 으로 남은 클립은 다시 돌린다. 그 옛 실패
@@ -117,6 +119,8 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --weather-only         날씨 4축만 추론한다. edge-case 탐지와 점수를
                          모두 빼고 프롬프트를 날씨 전용으로 바꾼다
                          (--weather 를 자동으로 켠다)         [WEATHER_ONLY=1]
+  --weather-tags         날씨 단계 끝(JSON 맨 끝)에 비/눈/안개 태그
+                         (rain/snow/fog)도 받는다. --weather 필요  [WEATHER_TAGS=1]
   --viz-per-class N   클래스마다 최초 N개 클립만 시각화한다. 폴더를
                          score 대신 클래스 이름으로 나눈다      [VIZ_PER_CAT]
   --no-video-input       프레임을 비디오가 아니라 낱장으로 넘긴다       [VIDEO_INPUT=0]
@@ -147,8 +151,10 @@ while [ $# -gt 0 ]; do
     --eval-labels)       shift; EVAL_LABELS="${1:-}" ;;
     --model=*)           MODEL="${1#*=}" ;;
     --model)             shift; MODEL="${1:-}" ;;
-    --num-shards=*)      NSHARDS="${1#*=}" ;;
-    --num-shards)        shift; NSHARDS="${1:-8}" ;;
+    --num-shards=*)      NSHARDS="${1#*=}"; NSHARDS_SET=1 ;;
+    --num-shards)        shift; NSHARDS="${1:-8}"; NSHARDS_SET=1 ;;
+    --gpus=*)            GPUS="${1#*=}" ;;
+    --gpus)              shift; GPUS="${1:-}" ;;
     --resume=*)          RESUME_DIR="${1#*=}" ;;
     --resume)            shift; RESUME_DIR="${1:-}" ;;
     --scene-json=*)      SCENE_JSON="${1#*=}" ;;
@@ -170,6 +176,7 @@ while [ $# -gt 0 ]; do
                          WEATHER=1 ;;
     --weather-only|--difficulty-only)
                          WEATHER_ONLY=1 ;;
+    --weather-tags)      WEATHER_TAGS=1 ;;
     --explain-traj)      EXPLAIN_TRAJ=1 ;;
     --unknown-classes) UNKNOWN_CATS=1 ;;
     --attn-timeline)      ATTN_TIMELINE=1 ;;
@@ -268,6 +275,7 @@ OPTS="--single-view --data $DATA"
 [ "${DIFFICULTY_ONLY:-0}" = "1" ] && WEATHER_ONLY=1
 [ "${WEATHER:-0}" = "1" ]         && OPTS="$OPTS --weather"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
+[ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${EXPLAIN_TRAJ:-0}" = "1" ] && OPTS="$OPTS --explain-traj"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
@@ -305,7 +313,24 @@ esac
 # (빈 결과 폴더가 남지 않게). 기준은 gpu_check.sh 한 곳에만 있다.
 source "$(dirname "${BASH_SOURCE[0]}")/gpu_check.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/run_naming.sh"
-gpu_preflight "$(seq -s, 0 $((NSHARDS-1)))" || exit 3
+
+# 샤드 k -> GPU 번호(run_labeled_8b.sh 와 같은 규칙). --gpus 가 없으면 0..N-1.
+if [ -n "${GPUS:-}" ]; then
+  IFS=',' read -r -a GPU_LIST <<< "$GPUS"
+  for x in "${GPU_LIST[@]}"; do
+    case "$x" in
+      ''|*[!0-9]*) echo "[error] --gpus: 숫자를 쉼표로 구분해 주세요: $GPUS" >&2; exit 2 ;;
+    esac
+  done
+  if [ "${NSHARDS_SET:-0}" = "1" ] && [ "$NSHARDS" != "${#GPU_LIST[@]}" ]; then
+    echo "[error] --num-shards $NSHARDS 와 --gpus ($GPUS, ${#GPU_LIST[@]}장) 가 맞지 않습니다" >&2
+    exit 2
+  fi
+  NSHARDS="${#GPU_LIST[@]}"
+else
+  GPU_LIST=($(seq 0 $((NSHARDS-1))))
+fi
+gpu_preflight "${GPU_LIST[*]}" || exit 3
 
 RESUME_FLAG=""
 if [ -n "${RESUME_DIR:-}" ]; then
@@ -345,7 +370,7 @@ fi
   else
     echo "[info] data        : $DATA  (no ground-truth labels - 분포만 집계한다)"
   fi
-  echo "[info] clips       : $TOTAL_CLIPS  ($NSHARDS shards, GPU 0-$((NSHARDS-1)))"
+  echo "[info] clips       : $TOTAL_CLIPS  ($NSHARDS shards, GPU ${GPU_LIST[*]})"
   echo "[info] classes  : ${SCENE_JSON:-$("$PYBIN" -c 'import config; print(config.SCENE_JSON.name)') (config.py)}"
   echo "[info] python      : $PYBIN"
   echo "[info] input       : clip mode, front-wide only, video input=${VIDEO_INPUT:-1}"
@@ -357,7 +382,9 @@ fi
 
   pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
-    CUDA_VISIBLE_DEVICES=$g PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+    # --gpus 는 nvidia-smi 번호다. CUDA 에는 그 GPU 의 UUID 로 넘긴다(gpu_dev) - 번호로
+    # 넘기면 한 장이 버스에서 떨어졌을 때 CUDA 가 번호를 다시 매겨 엉뚱한 GPU 를 잡는다.
+    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_dev "${GPU_LIST[$g]}")" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
       nohup "$PYBIN" -u edge_case_mining.py \
         --num-shards "$NSHARDS" --shard-id "$g" \
         $OPTS \

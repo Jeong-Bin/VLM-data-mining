@@ -110,6 +110,8 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --weather-only         날씨 4축만 추론한다. edge-case 탐지와 점수를
                          모두 빼고 프롬프트를 날씨 전용으로 바꾼다
                          (--weather 를 자동으로 켠다)         [WEATHER_ONLY=1]
+  --weather-tags         날씨 단계 끝(JSON 맨 끝)에 비/눈/안개 태그
+                         (rain/snow/fog)도 받는다. --weather 필요  [WEATHER_TAGS=1]
   --viz-per-class N   클래스마다 최초 N개 클립만 시각화한다. 폴더를
                          score 대신 클래스 이름으로 나눈다      [VIZ_PER_CAT]
   --no-video-input       프레임을 비디오가 아니라 낱장으로 넘긴다     [VIDEO_INPUT=0]
@@ -178,6 +180,7 @@ while [ $# -gt 0 ]; do
                          WEATHER=1 ;;
     --weather-only|--difficulty-only)
                          WEATHER_ONLY=1 ;;
+    --weather-tags)      WEATHER_TAGS=1 ;;
     --explain-traj)      EXPLAIN_TRAJ=1 ;;
     --unknown-classes) UNKNOWN_CATS=1 ;;
     --attn-timeline)      ATTN_TIMELINE=1 ;;
@@ -243,6 +246,8 @@ fi
 
 [ -f "$LABELS" ] || { echo "[error] labels not found: $LABELS" >&2; exit 2; }
 
+# gpu_dev(번호 -> UUID)를 2차 확인 전용 경로(--recheck-only)도 쓰므로 여기서 읽는다.
+source "$(dirname "${BASH_SOURCE[0]}")/gpu_check.sh"
 # 샤드 k -> GPU 번호. 예전에는 샤드 번호를 그대로 GPU 번호로 써서, GPU
 # 하나가 버스에서 빠지면(Xid 79) 그 샤드가 "No CUDA GPUs are available" 로
 # 죽고 몫의 클립이 통째로 빠졌다(실측 20261002_165800_eval: 82/333).
@@ -281,7 +286,7 @@ run_recheck() {
   mkdir -p "$dir/recheck"
   local pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
-    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${GPU_LIST[$g]} \
+    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_dev "${GPU_LIST[$g]}")" \
     PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
       "$PYBIN" -u recheck_missed.py --run-dir "$dir" \
         --num-shards "$NSHARDS" --shard-id "$g" \
@@ -392,6 +397,7 @@ esac
 [ "${DIFFICULTY_ONLY:-0}" = "1" ] && WEATHER_ONLY=1
 [ "${WEATHER:-0}" = "1" ]         && OPTS="$OPTS --weather"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
+[ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${EXPLAIN_TRAJ:-0}" = "1" ] && OPTS="$OPTS --explain-traj"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
@@ -469,10 +475,9 @@ fi
 
   pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
-    # PCI_BUS_ID: --gpus 번호를 nvidia-smi 번호와 같게 한다. 기본값
-    # (FASTEST_FIRST)에서는 CUDA 번호가 nvidia-smi 와 다를 수 있어, 피하려던
-    # GPU 를 도리어 잡을 수 있다.
-    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${GPU_LIST[$g]} PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+    # --gpus 는 nvidia-smi 번호다. CUDA 에는 그 GPU 의 UUID 로 넘긴다(gpu_dev) - 번호로
+    # 넘기면 한 장이 버스에서 떨어졌을 때 CUDA 가 번호를 다시 매겨 엉뚱한 GPU 를 잡는다.
+    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_dev "${GPU_LIST[$g]}")" PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
       nohup "$PYBIN" -u edge_case_mining.py \
         --num-shards "$NSHARDS" --shard-id "$g" \
         $OPTS \

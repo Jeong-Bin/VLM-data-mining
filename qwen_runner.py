@@ -120,6 +120,9 @@ NUR_TIME_SPANS_EXTRA_TOKENS = 250
 # --time-spans followup 의 이어 묻기 답 한도. 답이 time_spans JSON 하나뿐이라
 # inline 의 추가분과 같은 크기면 된다.
 NUR_FOLLOWUP_MAX_NEW_TOKENS = 300
+# --weather-tags 가 맨 끝에 붙이는 칸. ["rain", "fog"] 정도라 20 토큰 안팎이지만,
+# 맨 끝 칸이라 모자라면 JSON 이 닫히지 않아 그 클립이 통째로 파싱 실패한다.
+NUR_WEATHER_TAGS_EXTRA_TOKENS = 50
 
 
 # 클립 모드 CSV 의 열. 헤더와 빈 행이 같은 정의를 봐야 어긋나지 않는다.
@@ -153,6 +156,18 @@ CLIP_CSV_COLUMNS = [
     # time_spans 처럼 맨 뒤에 붙였다 - 이전 실행의 CSV 는 --resume 불가.
     "field_scores",
 ]
+
+
+def clip_csv_columns(weather_tags: bool = False) -> list:
+    """이 실행의 CSV 열. --weather-tags 를 켠 실행만 rain_snow_fog 열이 붙는다.
+
+    다른 선택 칸(time_spans 등)과 달리 항상 두지 않는 이유: 열을 늘리면 그
+    전에 시작한 모든 실행의 --resume 이 헤더 대조에서 막힌다. 켠 실행에만
+    맨 뒤에 붙이면 끈 실행의 열은 옛 실행과 같다. 집계/채점은 pandas 로
+    열 이름을 찾아 읽으므로 열 수가 달라도 상관없다.
+    값은 "rain|fog" 형태, 태그가 없으면 빈 칸.
+    """
+    return CLIP_CSV_COLUMNS + (["rain_snow_fog"] if weather_tags else [])
 
 
 @torch.inference_mode()
@@ -452,7 +467,7 @@ def run_clip_inference(uuids, labels, class_menu,
                        weather=False, weather_only=False,
                        explain_traj=False, traj=None,
                        viz_per_class=None, time_spans=None,
-                       attn_timeline=False):
+                       attn_timeline=False, weather_tags=False):
     """클립 전체(20초)를 fps 간격으로 넣어 클립 단위로 판정한다 (uuid 하나 = CSV 한 행).
 
     센서 사실은 클립의 마지막 프레임 기준으로 만든다 - 모델이 보는 마지막
@@ -542,14 +557,15 @@ def run_clip_inference(uuids, labels, class_menu,
     # 열 구성과 다르면 쓰기 전에 멈춘다 - 덧붙이면 한 파일 안에서 같은
     # 칸의 뜻이 행마다 달라진다. (main 이 먼저 대조하지만, 이 함수를
     # 직접 부르는 경로가 있어 여기서도 막는다.)
+    columns = clip_csv_columns(weather_tags)
     append = False
     if resume and os.path.exists(out_csv) and os.path.getsize(out_csv) > 0:
         with open(out_csv, newline="", encoding="utf-8") as fh:
             head = next(csv.reader(fh), [])
-        if head != CLIP_CSV_COLUMNS:
+        if head != columns:
             raise RuntimeError(
                 f"{out_csv} 의 열 구성이 지금 코드와 달라 이어 쓸 수 없습니다 "
-                f"({len(head)}열 vs {len(CLIP_CSV_COLUMNS)}열)")
+                f"({len(head)}열 vs {len(columns)}열)")
         append = True
         # 쓰다가 죽은 프로세스가 마지막 줄을 줄바꿈 없이 남겼으면, 그 뒤에
         # 바로 붙여 쓰면 두 행이 한 줄로 합쳐진다. 준비 단계가 잘린 행을
@@ -565,7 +581,7 @@ def run_clip_inference(uuids, labels, class_menu,
               encoding="utf-8") as f:
         writer = csv.writer(f)
         if not append:
-            writer.writerow(CLIP_CSV_COLUMNS)
+            writer.writerow(columns)
 
         pbar = tqdm(uuids, total=len(uuids), unit="clip", dynamic_ncols=True,
                     mininterval=1.0, smoothing=0.1)
@@ -593,7 +609,7 @@ def run_clip_inference(uuids, labels, class_menu,
                        f"(partial frames {len(images)}/{expected})")
                 # 빈 칸 개수를 손으로 세지 않는다 - 열이 늘 때마다 어긋난다.
                 row = [uuid, 0, "Normal", 0, "", 0, why]
-                writer.writerow(row + [""] * (len(CLIP_CSV_COLUMNS) - len(row)))
+                writer.writerow(row + [""] * (len(columns) - len(row)))
                 f.flush()
                 if images:
                     n_partial += 1
@@ -614,7 +630,8 @@ def run_clip_inference(uuids, labels, class_menu,
                 weather=weather,
                 weather_only=weather_only,
                 explain_traj=explain_traj,
-                time_spans=(time_spans == "inline"))
+                time_spans=(time_spans == "inline"),
+                weather_tags=weather_tags)
             # followup 은 1차 대화(토큰 열 + KV 캐시)를 받아 두었다가 질문을
             # 이어 붙인다. 1차 생성 자체는 받지 않을 때와 같다.
             fu_state = {} if time_spans == "followup" else None
@@ -623,7 +640,9 @@ def run_clip_inference(uuids, labels, class_menu,
                                                 if weather
                                                 else NUR_MAX_NEW_TOKENS)
                                 + (NUR_TIME_SPANS_EXTRA_TOKENS
-                                   if time_spans == "inline" else 0),
+                                   if time_spans == "inline" else 0)
+                                + (NUR_WEATHER_TAGS_EXTRA_TOKENS
+                                   if weather_tags else 0),
                                 as_video=video_input, video_fps=fps,
                                 want_margin=want_margin,
                                 thinking=(model_id in THINKING_MODELS),
@@ -706,6 +725,8 @@ def run_clip_inference(uuids, labels, class_menu,
                  if result.get("time_spans") else ""),
                 "|".join(f"{k}={v}" for k, v in
                          (result.get("field_scores") or {}).items()),
+                *(["|".join(result.get("rain_snow_fog") or [])]
+                  if weather_tags else []),
             ])
             f.flush()
             pbar.set_postfix_str(

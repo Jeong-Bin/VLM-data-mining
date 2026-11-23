@@ -1412,6 +1412,100 @@ def write_single_labels(opts: dict, uuid: str, jid: str):
     return p
 
 
+def gpu_status() -> dict:
+    """nvidia-smi 의 GPU 목록과 사용량. 번호는 nvidia-smi 번호(= PCI 버스 순서).
+
+    GPU 가 버스에서 떨어지면(Xid 79) nvidia-smi 가 오래 걸리거나 실패한다 -
+    시간 제한을 두고, 실패하면 이유만 돌려준다(화면은 번호 입력만 받는다).
+    """
+    def q(args):
+        r = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=8)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout).strip()[:300])
+        return [[x.strip() for x in ln.split(",")] for ln in r.stdout.strip().splitlines() if ln.strip()]
+    try:
+        gpus = q(["--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu"])
+        apps = q(["--query-compute-apps=gpu_uuid,pid,used_memory"])
+    except (OSError, subprocess.SubprocessError, RuntimeError) as e:
+        return {"ok": False, "error": f"nvidia-smi 실패: {e}", "gpus": []}
+    procs: dict[str, int] = {}
+    for a in apps:
+        if a:
+            procs[a[0]] = procs.get(a[0], 0) + 1
+    out = []
+    for g in gpus:
+        try:
+            out.append({"index": int(g[0]), "name": g[2], "mem_used": int(float(g[3])),
+                        "mem_total": int(float(g[4])),
+                        "util": int(float(g[5])) if g[5] not in ("[N/A]", "") else None,
+                        "procs": procs.get(g[1], 0)})
+        except (ValueError, IndexError):
+            continue
+    return {"ok": True, "gpus": out}
+
+
+def parse_gpus(spec) -> list[int] | None:
+    """"0,1, 3" -> [0, 1, 3]. 비었으면 None. 형식이 틀리거나 없는 번호면 ValueError."""
+    if spec is None or str(spec).strip() == "":
+        return None
+    parts = [x for x in re.split(r"[,\s]+", str(spec).strip()) if x]
+    if not all(x.isdigit() for x in parts):
+        raise ValueError(f"GPU 번호는 숫자를 쉼표로 구분해 적습니다: {spec}")
+    gpus = [int(x) for x in parts]
+    if len(set(gpus)) != len(gpus):
+        raise ValueError(f"GPU 번호가 겹칩니다: {spec}")
+    st = gpu_status()
+    if st["ok"] and st["gpus"]:
+        have = {g["index"] for g in st["gpus"]}
+        bad = [g for g in gpus if g not in have]
+        if bad:
+            raise ValueError(f"없는 GPU 번호: {', '.join(map(str, bad))} "
+                             f"(있는 GPU: {', '.join(map(str, sorted(have)))})")
+    return gpus
+
+
+# 오토라벨: [NAS 추론 결과]의 실행 하나를 [NAS 라벨링]의 미검수 오토라벨로 보낸다.
+# 대상 데이터셋은 그 실행의 --data 로 정한다(local = pav_sample 은 라벨 저장소가 없다).
+def autolabel_target(name: str):
+    """실행 이름 -> (실행 폴더, [NAS 라벨링] 데이터셋, 모델 id). 안 되면 ValueError."""
+    d = RESULTS / name
+    if not name or not d.is_dir() or not _safe_under(RESULTS, d):
+        raise ValueError("없는 실행: " + name)
+    if NL is None:
+        raise ValueError("NAS 라벨링이 꺼져 있습니다")
+    argv = {}
+    if (d / "run_config.json").exists():
+        argv = config.read_run_config(d / "run_config.json").get("argv", {})
+    # --data 를 기록하기 전 실행은 결과 폴더로 가린다(labeled 스크립트의 기본은 local).
+    data = argv.get("data") or ("local" if name.startswith("Nvidia-PAV(local_pav_sample)/")
+                                else "nas")
+    ds = scope_dataset(data)
+    if ds is None:
+        raise ValueError(f"이 실행의 데이터({data})에는 [NAS 라벨링] 저장소가 없습니다")
+    return d, ds, argv.get("model") or ""
+
+
+def read_result_rows(run_dir: Path) -> list[dict]:
+    """clip_results_all.csv(2차 확인까지 반영된 최종 결과)의 행. uuid 중복은 앞의 것."""
+    import csv
+    p = run_dir / "clip_results_all.csv"
+    if not p.exists():
+        raise ValueError("clip_results_all.csv 가 없습니다 - 추론이 끝나 샤드가 병합된 "
+                         "실행만 보낼 수 있습니다")
+    csv.field_size_limit(1 << 30)
+    rows, seen = [], set()
+    with open(p, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            # 카테고리 -> 클래스로 이름을 바꾸기 전 실행의 열 이름도 읽는다(채점기와 같은 표).
+            r = {config.OLD_NAMES.get(k, k): v for k, v in r.items()}
+            u = (r.get("uuid") or "").strip()
+            if u and u not in seen:
+                seen.add(u)
+                rows.append(r)
+    return rows
+
+
 def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     model = opts.get("model", "Qwen/Qwen3-VL-8B-Instruct")
     spec = MODELS.get(model)
@@ -1428,12 +1522,17 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 몇 분을 버린다 - 1개로 못박는다. 시각화는 이 기능의 목적이므로 강제.
     single = (opts.get("single_uuid") or "").strip()
 
+    # GPU 는 번호로 고른다(nvidia-smi 번호 - 스크립트가 CUDA_DEVICE_ORDER=PCI_BUS_ID 로
+    # 맞춘다). 8B 는 GPU 한 장에 샤드 하나라 샤드 수 = 고른 GPU 수, 27B 는 고른
+    # GPU 들에 모델 하나를 나눠 올린다. 단일 클립 8B 는 첫 번째 GPU 한 장만 쓴다.
+    # gpus 없이 shards 만 오면(예전 화면/API) 예전처럼 0..N-1 이다.
     is27 = "27b" in script
+    gpus = parse_gpus(opts.get("gpus"))
     if is27:
-        if opts.get("gpus"):
-            cmd += ["--gpus", "1" if single else str(opts["gpus"])]
-        elif single:
-            cmd += ["--gpus", "1"]
+        if gpus:
+            cmd += ["--gpus", ",".join(map(str, gpus))]
+    elif gpus:
+        cmd += ["--gpus", ",".join(map(str, gpus[:1] if single else gpus))]
     elif single:
         cmd += ["--num-shards", "1"]
     elif opts.get("shards"):
@@ -1490,6 +1589,11 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 날씨 4축은 점수와 별개 축이라 기본 off - 켤 때만 넘긴다.
     elif opts.get("difficulty"):
         cmd += ["--weather"]
+    # 비/눈/안개 태그는 날씨 단계 끝에 붙으므로 날씨를 켠 실행에만 넘긴다
+    # (날씨 없이 넘기면 edge_case_mining 이 멈춘다).
+    if opts.get("weather_tags") and (opts.get("difficulty_only")
+                                     or opts.get("difficulty")):
+        cmd += ["--weather-tags"]
     # Unknown 클래스(예상 못한 새 종류)를 메뉴에 넣는다. 화면 기본값은 켜짐,
     # CLI 기본값은 꺼짐이다. 날씨만 추론하면 클래스를 다루지 않으므로 뺀다.
     if opts.get("unknown_classes") and not opts.get("difficulty_only"):
@@ -1816,6 +1920,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("no such run", 404)
             return self._json(aggregate_run(d))
 
+        if p == "/api/gpus":
+            return self._json(gpu_status())
+
+        if p == "/api/autolabel":
+            try:
+                d, ds, model = autolabel_target(q.get("name", ""))
+            except ValueError as e:
+                return self._json({"supported": False, "reason": str(e)})
+            return self._json({"supported": True, "dataset": ds.id, "dataset_name": ds.name,
+                               "model": model,
+                               "summary": ds.auto_run_summary(q.get("name", ""))})
+
         if p == "/api/aggregate_log":
             d = RESULTS / q.get("name", "")
             lp = d / "aggregate_clip.log"
@@ -1928,6 +2044,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"saved": upsert_class(
                 scene, b.get("scenario") or "Dynamic object", cat,
                 b.get("old_name"))})
+
+        if p == "/api/autolabel":
+            # send: 미검수 오토라벨로 보낸다 / withdraw: 그 실행이 보낸 미검수 것을 거둔다.
+            # dry 면 세기만 한다 - 화면이 수를 보여 주고 확인을 받은 뒤 다시 부른다.
+            name = b.get("name") or ""
+            try:
+                d, ds, model = autolabel_target(name)
+                who = (self._me() or {}).get("user") or "local"
+                if b.get("action") == "withdraw":
+                    res = ds.withdraw_auto(name, who, bool(b.get("dry")))
+                else:
+                    res = ds.import_auto(read_result_rows(d), name, model, who,
+                                         bool(b.get("dry")))
+            except ValueError as e:
+                return self._err(str(e))
+            except RuntimeError as e:          # 클립 목록 준비 중
+                return self._err(str(e), 503)
+            if not b.get("dry"):
+                print(f"[autolabel] {who}: {b.get('action') or 'send'} {name} -> {ds.id} {res}",
+                      flush=True)
+            return self._json(dict(res, dataset=ds.id, summary=ds.auto_run_summary(name)))
 
         if p == "/api/job":
             if b.get("stop"):

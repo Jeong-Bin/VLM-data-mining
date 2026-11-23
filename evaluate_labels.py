@@ -46,7 +46,7 @@ from config import (OLD_NAMES, SCENE_JSON as CONFIG_SCENE_JSON, LABELS_JSON,
                     read_run_config)
 from constrained_tier import (TIER_VALUES, GROUP_RUBRICS, CLASS_RUBRICS,
                               group_values, group_key, counted_score)
-from prompts import WEATHER_AXES, WEATHER_MIN, WEATHER_MAX
+from prompts import WEATHER_AXES, WEATHER_MIN, WEATHER_MAX, WEATHER_TAGS
 
 # 난이도 축의 눈금. 등급(TIER_VALUES)과 따로 두는 이유는 두 척도가 서로
 # 독립으로 바뀔 수 있어서다 - 한쪽을 고칠 때 다른 쪽이 조용히 따라가면 안 된다.
@@ -111,6 +111,10 @@ def load_labels(path: Path):
         weather = _weather_of(v)
         for key, _ in WEATHER_AXES:
             rec[key] = _int_or_none(weather.get(key))
+        # 비/눈/안개 태그. 키가 없는 옛 라벨은 None - 6) 에서 빠진다.
+        rsf = v.get("rain_snow_fog")
+        rec["rain_snow_fog"] = (set(rsf) & set(WEATHER_TAGS)
+                                if isinstance(rsf, list) else None)
         out[uuid] = rec
     return out, data.get("_meta", {}), skipped, mismatches
 
@@ -233,6 +237,14 @@ def load_results(run_dir: Path):
         # --weather 를 끈 실행에는 이 칸이 아예 없거나 빈 값이다.
         for key, _name in WEATHER_AXES:
             rec[key] = _int_or_none(r.get(key))
+        # --weather-tags 를 켠 실행에만 열이 있다. 빈 칸 = 태그 없음([]).
+        # 열이 없으면 None - 6) 에서 채점하지 않는다.
+        if "rain_snow_fog" in df.columns:
+            t = r.get("rain_snow_fog")
+            rec["rain_snow_fog"] = (set(str(t).split("|")) & set(WEATHER_TAGS)
+                                    if isinstance(t, str) else set())
+        else:
+            rec["rain_snow_fog"] = None
         out[str(r["uuid"])] = rec
     return out
 
@@ -513,7 +525,9 @@ def log_run_config(run_dir, log):
         f"traj={key.get('traj') or 'off'}  "
         f"header={key.get('header_style') or 'v1'}  "
         f"cat-scores={_scores_onoff(key)}  "
-        f"difficulty={_onoff(key.get('difficulty'))}")
+        f"difficulty={_onoff(key.get('difficulty'))}"
+        # 켠 실행에만 key 에 들어간다(없으면 off).
+        + ("  weather-tags=on" if key.get("weather_tags") else ""))
     return cfg
 
 
@@ -1005,6 +1019,48 @@ def main():
         log("  GT~ / PRED~ 는 평균값이다. 둘이 크게 벌어지면 그 축은 한쪽으로"
             " 치우쳐 찍고 있다는 뜻.")
         log("  축은 서로 독립으로 매기므로 합이 전체 난이도가 되지는 않는다.")
+
+    # ---------------- 6) WEATHER TAGS ----------------
+    # --weather-tags 실행의 비/눈/안개 태그(멀티 라벨). GT 의 "rain_snow_fog"
+    # 와 대조한다. 2) 처럼 P/R/F1 은 % 로 적는다.
+    tag_uuids = [u for u in common
+                 if labels[u].get("rain_snow_fog") is not None
+                 and results[u].get("rain_snow_fog") is not None]
+    if tag_uuids:
+        log("")
+        log("=" * 68)
+        log("6) WEATHER TAGS  (rain/snow/fog, multi-label, P/R/F1 in %)")
+        log("=" * 68)
+        gt_t = {u: labels[u]["rain_snow_fog"] for u in tag_uuids}
+        pr_t = {u: results[u]["rain_snow_fog"] for u in tag_uuids}
+        exact = sum(gt_t[u] == pr_t[u] for u in tag_uuids) / len(tag_uuids)
+        log(f"  clips          : {len(tag_uuids)}")
+        log(f"  exact set match: {100 * exact:.1f}")
+        log("")
+        log(f"  {'tag':<16}{'n':>4}{'P':>8}{'R':>8}{'F1':>8}"
+            f"{'TP':>5}{'FP':>5}{'FN':>5}")
+        log("  " + "-" * 59)
+        micro = [0, 0, 0]
+
+        def tag_row(name, hit_g, hit_p):
+            tp = sum(hit_g(u) and hit_p(u) for u in tag_uuids)
+            fp = sum(not hit_g(u) and hit_p(u) for u in tag_uuids)
+            fn = sum(hit_g(u) and not hit_p(u) for u in tag_uuids)
+            p, r, f = prf(tp, fp, fn)
+            log(f"  {name:<16}{tp + fn:>4}{100*p:>8.1f}{100*r:>8.1f}"
+                f"{100*f:>8.1f}{tp:>5}{fp:>5}{fn:>5}")
+            return tp, fp, fn
+
+        for t in WEATHER_TAGS:
+            c = tag_row(t, lambda u, t=t: t in gt_t[u],
+                        lambda u, t=t: t in pr_t[u])
+            micro = [a + b for a, b in zip(micro, c)]
+        log("  " + "-" * 59)
+        log(f"  {'micro':<16}{micro[0] + micro[2]:>4}"
+            + "".join(f"{100*x:>8.1f}" for x in prf(*micro))
+            + f"{micro[0]:>5}{micro[1]:>5}{micro[2]:>5}")
+        # 태그를 하나라도 단 클립 = 악천후 클립. 어느 태그인지는 따지지 않는다.
+        tag_row("any (bad wx)", lambda u: bool(gt_t[u]), lambda u: bool(pr_t[u]))
 
     log("")
     log(f"[saved] {args.out or run_dir / 'evaluation.log'}")

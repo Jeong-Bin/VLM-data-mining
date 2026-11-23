@@ -40,8 +40,8 @@ from constrained_tier import (TIER_LABELS, tier_score, scale_text,
                               group_rubric_blocks, group_key,
                               score_groups, score_fields, GROUP_RUBRICS,
                               own_rubric_classes, counted_score)
-from prompts import (WEATHER_AXES, WEATHER_MIN, WEATHER_MAX,
-                     weather_block)
+from prompts import (WEATHER_AXES, WEATHER_MIN, WEATHER_MAX, WEATHER_TAGS,
+                     weather_block, weather_tags_block, weather_tags_field)
 
 ROOT = Path(__file__).resolve().parent
 CAMERA_DIR = ROOT / "pav_sample" / "camera"
@@ -488,7 +488,8 @@ def build_nureasoning_prompt(class_menu: str,
                              weather: bool = False,
                              weather_only: bool = False,
                              explain_traj: bool = False,
-                             time_spans: bool = False) -> str:
+                             time_spans: bool = False,
+                             weather_tags: bool = False) -> str:
     """nuReasoning 6단계 CoT + 1~10 점수를 요구하는 프롬프트.
 
     --traj 로 궤적을 그려도 프롬프트에는 그 사실을 알리지 않는다. 알려주는
@@ -719,6 +720,8 @@ guess - use this for step 2 and {behavior_use}):
                     f"edge-case decision above - an ordinary clip in heavy "
                     f"rain\n   still scores high, and a rare event on a "
                     f"clear day does not.\n") + weather_block()
+        if weather_tags:
+            steps45 += weather_tags_block()
         step_no += 1
     tier_fields = ""
     # weather-only 는 클래스를 아예 다루지 않는다. 그 모드에서 이 필드를
@@ -749,6 +752,10 @@ guess - use this for step 2 and {behavior_use}):
             tier_fields += (
                 f''' "{key}": <integer {WEATHER_MIN}-{WEATHER_MAX}>,\n'''
                 f''' "{key}_reason": "<one short sentence for {name}>",\n''')
+        # --weather-tags: 맨 끝 칸. 앞 칸들을 다 쓴 뒤에 생성되므로 태그 답이
+        # 클래스/점수/4축에 끼어들지 않는다(prompts.WEATHER_TAGS 주석).
+        if weather_tags:
+            tier_fields += weather_tags_field()
     # 1단계를 시간순 서술로 할지(--timeline) 예전처럼 한 덩어리 요약으로 할지.
     #
     # 왜 분기가 필요한가: 20초 클립에 서로 다른 시점의 사건이 둘 이상 있을 때,
@@ -838,7 +845,7 @@ Work through these steps in order:
    only what you can actually see; if something is not visible, say so rather
    than guessing.
 2. Weather: rate each factor from what you described in step 1.
-{weather_block()}
+{weather_block()}{weather_tags_block() if weather_tags else ""}
 Respond with ONLY a JSON object, no other text:
 {{"observation": "<what the lighting, weather and road surface look like>",
 {tier_fields.rstrip().rstrip(',')}}}"""
@@ -952,6 +959,26 @@ def _coerce_weather(v) -> int | None:
     return None
 
 
+def _parse_weather_tags(v) -> list:
+    """rain_snow_fog 칸 -> WEATHER_TAGS 순서의 리스트. 세 낱말 밖은 버린다.
+
+    모델이 리스트 대신 "rain, fog" 같은 문자열로 답하거나 "Rain"/"heavy rain"
+    처럼 꾸며 쓸 수 있어, 쉼표 등으로 나눈 조각마다 낱말 단위로 찾는다.
+    "none"/"clear" 는 세 낱말에 걸리지 않아 빈 리스트가 되고, "no fog" 처럼
+    부정어가 든 조각은 건너뛴다.
+    """
+    if v is None or isinstance(v, bool):
+        return []
+    items = v if isinstance(v, (list, tuple)) else [v]
+    words = set()
+    for x in items:
+        for part in re.split(r"[,;/|]|\band\b", str(x).lower()):
+            w = re.findall(r"[a-z]+", part)
+            if not {"no", "not", "without", "none"} & set(w):
+                words.update(w)
+    return [t for t in WEATHER_TAGS if t in words]
+
+
 def _coerce_tier(v) -> int | None:
     """모델이 낸 등급 값을 0~4 정수로 만든다. 못 읽으면 None.
 
@@ -1054,6 +1081,8 @@ def parse_nureasoning_output(text: str, labels: list) -> dict:
     for key, _ in WEATHER_AXES:
         out[key] = None
         out[f"{key}_reason"] = ""
+    # --weather-tags 의 비/눈/안개 태그. 끈 실행에서는 빈 리스트로 남는다.
+    out["rain_snow_fog"] = []
 
     m = re.search(r"\{.*\}", text, re.DOTALL)
     if not m:
@@ -1072,6 +1101,7 @@ def parse_nureasoning_output(text: str, labels: list) -> dict:
     for key, _ in WEATHER_AXES:
         out[key] = _coerce_weather(obj.get(key))
         out[f"{key}_reason"] = _flatten_field(obj.get(f"{key}_reason", ""))
+    out["rain_snow_fog"] = _parse_weather_tags(obj.get("rain_snow_fog"))
 
     raw_cats = obj.get("scenario_types", [])
     if isinstance(raw_cats, str):
@@ -1454,6 +1484,10 @@ def _config_key(args, n_views=1, prompt_sha=None) -> dict:
     # 그대로여야 옛 실행을 --resume 으로 이어받을 수 있다.
     if DATASET:
         key["dataset"] = DATASET["id"]
+    # 켠 실행에만 붙인다 - 끈 실행의 key 가 그대로여야 옛 실행을 --resume
+    # 으로 이어받는다. evaluate_labels 는 이 값으로 태그 채점 여부를 정한다.
+    if getattr(args, "weather_tags", False):
+        key["weather_tags"] = True
     return key
 
 
@@ -1535,7 +1569,8 @@ def _prompt_fingerprint(args, labels, class_menu, n_views) -> str:
         weather=args.weather,
         weather_only=args.weather_only,
         explain_traj=args.explain_traj,
-        time_spans=(args.time_spans == "inline"))
+        time_spans=(args.time_spans == "inline"),
+        weather_tags=args.weather_tags)
     # followup 은 1차 프롬프트를 바꾸지 않지만 결과(time_spans 열)를 정하므로
     # 이어 묻는 질문도 지문에 넣는다.
     if args.time_spans == "followup":
@@ -1825,6 +1860,13 @@ if __name__ == "__main__":
                          "점수로 매겨라'(4단계)가 충돌한다. --weather 를 "
                          "자동으로 켜며, 점수/클래스 CSV 열은 빈 값이 된다"
                          "(열 구성 자체는 유지해 실행 간 비교가 깨지지 않는다).")
+    ap.add_argument("--weather-tags", action="store_true",
+                    help="날씨 단계 끝에 비/눈/안개 태그(rain_snow_fog: rain/"
+                         "snow/fog 중 0개 이상)를 함께 받는다. JSON 맨 끝 칸이라 "
+                         "앞의 클래스/점수/4축 생성에는 끼어들지 않지만, 지시문이 "
+                         "늘어 프롬프트(prompt_sha)는 바뀐다. CSV 에 rain_snow_fog "
+                         "열이 붙고 evaluation.log 에 태그 P/R/F1 이 실린다. "
+                         "--weather 또는 --weather-only 가 필요하다. 기본 off.")
     ap.add_argument("--no-constrain-tiers", dest="constrain_tiers",
                     action="store_false",
                     help=argparse.SUPPRESS)
@@ -1878,6 +1920,11 @@ if __name__ == "__main__":
         args.score_classes = False
         print("[info] --weather-only: 날씨 4축만 추론한다 "
               "(verdict/classes/scores off)")
+    # 태그는 날씨 단계의 끝에 붙는다. 날씨를 끈 채로 켜면 붙을 자리가 없다 -
+    # 대신 --weather 를 몰래 켜면 프롬프트가 크게 바뀌므로 멈춘다.
+    if args.weather_tags and not args.weather:
+        raise SystemExit("[error] --weather-tags 는 --weather 또는 "
+                         "--weather-only 와 함께 써야 합니다")
 
     # --time-spans: 영상 입력을 끄면 타임스탬프가 박히지 않아 모델이 장 번호로
     # 시각을 어림해야 하므로 경고만 한다. --weather-only 는 장르를 묻지 않아 끈다.
@@ -1957,7 +2004,8 @@ if __name__ == "__main__":
         import resume_run as RR
         # 이 import 는 torch 를 올리지만 어차피 아래에서 올린다. 열 구성의
         # 진실 공급원이 qwen_runner 라 여기서 가져와야 한다.
-        from qwen_runner import CLIP_CSV_COLUMNS
+        from qwen_runner import clip_csv_columns
+        CLIP_CSV_COLUMNS = clip_csv_columns(args.weather_tags)
         run_dir = Path(args.out).parent
         if not RR.result_files(run_dir):
             raise SystemExit(f"[error] --resume: {run_dir} 에 이어받을 "
@@ -2071,6 +2119,7 @@ if __name__ == "__main__":
                        weather_only=args.weather_only,
                        explain_traj=args.explain_traj,
                        time_spans=args.time_spans,
+                       weather_tags=args.weather_tags,
                        attn_timeline=args.attn_timeline,
                        single_view=args.single_view,
                        fps=args.clip_fps,
