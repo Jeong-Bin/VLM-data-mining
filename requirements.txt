@@ -2,7 +2,7 @@
 #
 # Python 3.12 필요 (코드가 `int | None` union 문법을 쓰므로 3.10 미만은 불가).
 #
-# 설치:
+# 설치 (환경 이름은 자유. 자세한 절차와 확인 방법은 docs/서버 이전 가이드.md):
 #   conda create -n nvidia-vlm python=3.12 -y
 #   conda activate nvidia-vlm
 #   pip install -r requirements.txt
@@ -26,6 +26,8 @@ pyarrow==25.0.0             # egomotion / obstacle parquet 라벨 읽기
 
 # --- 프레임 추출 및 시각화 ---
 opencv-python-headless==5.0.0.93   # 서버용(GUI 없음). 화면 표시가 필요하면 opencv-python
+av==18.0.0                  # PyAV - 클립 영상 디코딩. edge_case_mining.py 가 import 하므로
+                            # 빠지면 추론 샤드가 시작하자마자 전부 죽는다
 pillow==12.2.0
 matplotlib==3.11.1
 
