@@ -231,11 +231,14 @@ body.pp-dragging{cursor:col-resize;user-select:none}
 @media(max-width:900px){.pp-grid{grid-template-columns:1fr}.pp-grid>.pp-split{display:none}}
 .pp-sticky{position:sticky;top:8px;max-height:calc(100vh - 20px);overflow:auto}
 .pp-ol{font-size:12.5px;padding:8px}
-.pp-ol .it{padding:3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-ol .it{display:flex;align-items:baseline;padding:3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap}
+.pp-ol .it .t{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pp-ol .it:hover{background:var(--panel2)}
 .pp-ol .it.on{background:var(--panel2);box-shadow:inset 2px 0 0 var(--accent)}
-.pp-ol .it.dirty::after{content:" ●";color:var(--warn)}
-.pp-ol .it.chg .t{color:var(--warn)}
+/* 끝의 점: 주황 = 마지막 커밋과 다른 문장, 파랑 = 저장하지 않은 편집(둘 다면 파랑).
+   제목이 말줄임으로 잘려도 점은 보이게 flex 로 둔다. */
+.pp-ol .it.chg::after{content:"●";flex:none;margin-left:5px;font-size:10px;color:var(--warn)}
+.pp-ol .it.dirty::after{content:"●";flex:none;margin-left:5px;font-size:10px;color:var(--accent)}
 .pp-ol h3{font-size:12px;color:var(--muted);margin:12px 0 4px;font-weight:600}
 .pp-ol h3:first-child{margin-top:0}
 .pp-ol details summary{cursor:pointer;font-size:12px;color:var(--muted);margin:12px 0 4px}
@@ -243,11 +246,21 @@ body.pp-dragging{cursor:col-resize;user-select:none}
 .pp-info .ok{color:var(--ok)}.pp-info .warn{color:var(--warn)}
 .pp-legend{font-size:12px;line-height:1.7;margin:0 0 10px}
 .pp-legend span{padding:0 4px}
-pre#pp-doc{white-space:pre-wrap;word-break:break-word;margin:0;font-size:12.5px;line-height:1.65;
+.row>label.pp-fs{flex-direction:row;gap:6px;align-items:center;font-size:12px}
+pre#pp-doc{white-space:pre-wrap;word-break:break-word;margin:0;font-size:var(--pp-fs,13px);line-height:1.65;
   background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:12px}
 #pp-doc .pp-s{border-radius:3px;cursor:pointer}
 #pp-doc .pp-s.hov{background:rgba(91,156,255,.13);box-shadow:0 0 0 1px rgba(91,156,255,.5)}
 #pp-doc .pp-s.sel{background:rgba(91,156,255,.25);box-shadow:0 0 0 1px var(--accent)}
+/* 클래스 메뉴처럼 여러 문장이 묶인 값 덩어리 - 테두리와 옅은 배경. 안쪽에서 고른
+   문장(.pp-s.sel)은 진한 배경이라 겹쳐도 구분된다. */
+#pp-doc .pp-v.sel{background:rgba(91,156,255,.08);box-shadow:0 0 0 1px var(--accent);border-radius:3px}
+.pp-vlist{font-size:12.5px;line-height:1.5;margin:6px 0 0}
+.pp-vlist h3{font-size:12px;margin:10px 0 2px;color:var(--fg)}
+.pp-vlist a{display:block;color:var(--muted);cursor:pointer;padding:1px 0 1px 8px;text-decoration:none;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp-vlist a:hover{color:var(--accent)}
+.pp-vlist a b{font-weight:600;color:var(--fg);margin-right:4px}
 #pp-doc .pp-s.dirty{background:rgba(210,153,34,.22)}
 .pp-scene{text-decoration:underline dotted rgba(63,185,80,.75);text-underline-offset:3px}
 .pp-code{color:var(--muted)}
@@ -682,8 +695,9 @@ button.primary kbd{color:#000}
     <div class="pp-split" data-side="l" title="끌어서 폭 조절 · 두 번 누르면 기본 폭"></div>
     <div class="panel" style="min-width:0">
       <div class="row" style="align-items:baseline;margin-bottom:6px">
-        <h2 style="margin:0">모델에 들어가는 프롬프트</h2>
+        <h2 style="margin:0">현재 모델에 들어가는 프롬프트</h2>
         <span class="muted mono" id="pp-meta"></span>
+        <label class="pp-fs" style="margin-left:auto">글자 크기<select id="pp-fs"></select></label>
       </div>
       <p class="muted pp-legend">문장에 마우스를 올리면 파트 경계가, 누르면 오른쪽에 그 파트의 원문이 나옵니다.
         고치는 동안 이 화면에 바로 반영되고, 저장해야 원본 파일에 쓰입니다.<br>
@@ -1613,7 +1627,7 @@ $('#c-del').onclick = async () => {
    이다. 문장 노드의 직속 글자는 그 문장 원문이고, 값 노드의 직속 글자는 코드가 만든
    부분이다. 문장을 누르면 오른쪽에서 원문을 고치고, 고치는 동안 전문의 그 자리를
    편집 중인 원문 + 원래 채워진 값으로 다시 그린다. 저장은 서버가 원본 파일에 쓴다. */
-const PR = { data: null, runs: [], tr: null, cur: null, curI: null, draft: {}, loaded: false, seq: 0 };
+const PR = { data: null, runs: [], tr: null, cur: null, curI: null, curV: null, draft: {}, loaded: false, seq: 0 };
 const PR_PH = /\{([a-z_][a-z0-9_]*)\}/g;
 const prSlots = () => (PR.data ? PR.data.categories.flatMap(c => c.slots) : []);
 const prSlot = id => prSlots().find(s => s.id === id);
@@ -1724,7 +1738,8 @@ async function prTrace() {
     $('#pp-info').textContent = ''; return; }
   PR.tr = r;
   let n = 0;
-  const number = ns => ns.forEach(x => { if (typeof x !== 'string') { x.i = n++; number(x.c); } });
+  PR.byI = {};
+  const number = ns => ns.forEach(x => { if (typeof x !== 'string') { x.i = n++; PR.byI[x.i] = x; number(x.c); } });
   number(r.tree);
   $('#pp-status').textContent = PR.data.can_edit ? '' : '보기 전용 - 관리자 계정만 저장할 수 있습니다';
   // 이 실행에 실제로 들어간 프롬프트와 같은가 - run_config 의 prompt_sha 로 본다.
@@ -1742,9 +1757,12 @@ async function prTrace() {
   if (!r.trace_ok) info.push(`<span class="warn">${esc(r.trace_error || '')}</span>`);
   $('#pp-info').innerHTML = info.join(' ');
   if (PR.cur && !prInfo(PR.cur)) PR.cur = null;
+  // 고른 메뉴 덩어리는 다시 조립해도 같은 자리(번호와 이름)에 있으면 유지한다.
+  const v = PR.curV != null ? PR.byI[PR.curV] : null;
+  if (!(v && v.k === 'v' && PR_VAL_TITLE[v.id])) PR.curV = null;
   prRenderDoc();
   prOutline();
-  prEditor();
+  if (PR.curV != null) prSelectVal(PR.curV); else prEditor();
 }
 
 /* --- 전문 그리기 --- */
@@ -1767,7 +1785,7 @@ function prNodeHtml(n, inCode) {
   if (typeof n === 'string') return inCode && n.trim() ? `<span class="pp-code">${esc(n)}</span>` : esc(n);
   if (n.k === 'v') {
     const inner = n.c.map(x => prNodeHtml(x, true)).join('');
-    return inner ? `<span class="pp-v" data-ph="${esc(n.id)}" data-i="${n.i}">${inner}</span>` : '';
+    return inner ? `<span class="pp-v${n.i === PR.curV ? ' sel' : ''}" data-ph="${esc(n.id)}" data-i="${n.i}">${inner}</span>` : '';
   }
   const d = PR.draft[prKey(n.id)];
   const kids = d != null && n.live !== false ? prDraftKids(n, d) : n.c;
@@ -1814,7 +1832,7 @@ function prOutline() {
   walk(PR.tr.tree, 0);
   const used = new Set(PR.tr.used || []);
   const unused = (PR.data?.categories || []).map(c => [c.name, c.slots.filter(s => !used.has(s.id))]).filter(x => x[1].length);
-  $('#pp-ol').innerHTML = '<h3>이 프롬프트의 파트 (순서대로)</h3>'
+  $('#pp-ol').innerHTML = '<h3>프롬프트 목록</h3>'
     + items.map(it => `<div class="it${it.chg ? ' chg' : ''}" data-i="${it.i}" ${it.id ? `data-sid="${esc(it.id)}"` : `data-ph="${esc(it.ph)}"`}
         style="padding-left:${6 + it.depth * 12}px" title="${esc(it.title)}"><span class="t">${esc(it.title)}</span></div>`).join('')
     + (unused.length ? `<details><summary>이 설정에서는 쓰이지 않는 문장 (${unused.reduce((a, x) => a + x[1].length, 0)})</summary>`
@@ -1825,6 +1843,7 @@ function prOutline() {
 function prOutlineMarks() {
   $$('#pp-ol .it').forEach(e => {
     const id = e.dataset.sid;
+    if (e.dataset.ph) { e.classList.toggle('on', PR.curV != null && +e.dataset.i === PR.curV); return; }
     e.classList.toggle('on', !!id && id === PR.cur && (PR.curI == null || !e.dataset.i || +e.dataset.i === PR.curI));
     e.classList.toggle('dirty', !!id && PR.draft[prKey(id)] != null);
   });
@@ -1839,14 +1858,58 @@ function prCrumbOf(el) {
 }
 
 function prSelect(id, i, scroll) {
-  PR.cur = id; PR.curI = i ?? null;
-  $$('#pp-doc .pp-s.sel').forEach(e => e.classList.remove('sel'));
+  PR.cur = id; PR.curI = i ?? null; PR.curV = null;
+  $$('#pp-doc .pp-s.sel, #pp-doc .pp-v.sel').forEach(e => e.classList.remove('sel'));
   $$('#pp-doc .pp-s').forEach(e => { if (e.dataset.sid === id) e.classList.add('sel'); });
   const el = (i != null && $(`#pp-doc [data-i="${i}"]`)) || $$('#pp-doc .pp-s').find(e => e.dataset.sid === id);
   PR.crumb = el ? prCrumbOf(el) : [];
   if (scroll && el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   prOutlineMarks();
   prEditor();
+}
+
+// 클래스 메뉴(1차 질문의 {class_menu}, 2차 확인의 {entry}) 전체를 고른다. 메뉴는 문장
+// 하나가 아니라 클래스 이름 줄(코드)과 분류 체계 파일 문장의 묶음이라 편집 칸 대신
+// 그 안의 고칠 수 있는 문장 목록을 보여 준다.
+function prSelectVal(i, scroll) {
+  const n = PR.byI && PR.byI[i];
+  if (!n || n.k !== 'v') return;
+  PR.cur = null; PR.curI = null; PR.curV = i;
+  $$('#pp-doc .pp-s.sel, #pp-doc .pp-v.sel').forEach(e => e.classList.remove('sel'));
+  const el = $(`#pp-doc [data-i="${i}"]`);
+  if (el) el.classList.add('sel');
+  PR.crumb = el ? prCrumbOf(el) : [];
+  if (scroll && el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  prOutlineMarks();
+  prEditor();
+  $('#pp-text').style.display = 'none';
+  $('#pp-title').textContent = PR_VAL_TITLE[n.id] || n.id;
+  $('#pp-emeta').innerHTML = `<span class="mono">{${esc(n.id)}}</span><span class="mono">${esc(PR.tr.scene)}</span>`;
+  // 메뉴 안의 문장 노드를 클래스별로 모은다(id = scene|칸|클래스|번호).
+  const parts = [];
+  const walk = ns => ns.forEach(x => { if (typeof x === 'string') return;
+    if (x.k === 's' && prIsScene(x.id)) parts.push(x); walk(x.c); });
+  walk(n.c);
+  const groups = new Map();
+  parts.forEach(x => {
+    const [, fld, cls] = x.id.split('|');
+    const g = cls || '공통 규칙';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push({ x, fld });
+  });
+  const FLD = { templates: '예시', template_candidates: '후보', excludes: 'NOT', menu_notes: '규칙' };
+  $('#pp-desc').innerHTML = `프롬프트에서 테두리 친 부분이 클래스 메뉴입니다. 줄마다 `
+    + `<span class="pp-code mono">- 클래스 이름(</span>예시, 예시, …<span class="pp-code mono">)</span> 과 `
+    + `<span class="pp-code mono">NOT this class:</span> 줄로 이루어지고, 회색 글자(클래스 이름, 줄 머리)는 코드가 붙입니다. `
+    + `밑줄 친 문장은 분류 체계 파일에서 오며 하나씩 눌러 고칩니다. 클래스를 더하거나 빼는 것은 [클래스 정의] 탭에서 합니다.`;
+  $('#pp-phs').innerHTML = `<div class="pp-vlist"><div class="muted" style="font-size:12px">이 메뉴에서 고칠 수 있는 문장 ${parts.length}개</div>`
+    + [...groups].map(([g, xs]) => `<h3>${esc(g)}</h3>` + xs.map(({ x, fld }) => {
+        const p = PR.tr.scene_parts?.[x.id];
+        const d = PR.draft[prKey(x.id)];
+        return `<a data-sid="${esc(x.id)}" data-i="${x.i}" title="${esc(p ? p.text : x.id)}"><b>${esc(FLD[fld] || fld)}</b>`
+          + `${d != null ? '<span style="color:var(--accent)">● </span>' : ''}${esc(d ?? (p ? p.text : x.id))}</a>`;
+      }).join('')).join('') + '</div>';
+  prMsg('');
 }
 
 function prMsg(t, kind) { const m = $('#pp-msg'); m.textContent = t || ''; m.className = 'pr-msg ' + (kind || ''); }
@@ -1979,7 +2042,11 @@ $('#pp-doc').addEventListener('click', ev => {
   if (code) {
     // 코드가 만드는 부분 - 그 값을 채운 자리표시자와, 그 자리표시자를 품은 문장을 알려 준다.
     const v = code.closest('.pp-v'), owner = code.closest('.pp-s');
-    PR.cur = null; PR.curI = null; PR.crumb = owner ? [...prCrumbOf(owner), { id: owner.dataset.sid, i: +owner.dataset.i }] : [];
+    if (v && PR_VAL_TITLE[v.dataset.ph]) return prSelectVal(+v.dataset.i);   // 메뉴의 클래스 이름 줄
+    PR.cur = null; PR.curI = null; PR.curV = null;
+    $$('#pp-doc .pp-v.sel').forEach(e => e.classList.remove('sel'));
+    prOutlineMarks();
+    PR.crumb = owner ? [...prCrumbOf(owner), { id: owner.dataset.sid, i: +owner.dataset.i }] : [];
     $$('#pp-doc .pp-s.sel').forEach(e => e.classList.remove('sel'));
     prEditor();
     $('#pp-title').textContent = '코드가 만드는 부분';
@@ -1995,7 +2062,7 @@ $('#pp-doc').addEventListener('click', ev => {
 $('#pp-ol').addEventListener('click', ev => {
   const it = ev.target.closest('.it');
   if (!it) return;
-  if (it.dataset.ph) { const el = $(`#pp-doc [data-i="${it.dataset.i}"]`); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  if (it.dataset.ph) return prSelectVal(+it.dataset.i, true);
   prSelect(it.dataset.sid, it.dataset.i ? +it.dataset.i : null, true);
 });
 $('#pp-crumb').addEventListener('click', ev => {
@@ -2015,6 +2082,8 @@ $('#pp-head').onclick = () => {
 };
 $('#pp-hist').onclick = prHistory;
 $('#pp-phs').onclick = ev => {
+  const a = ev.target.closest('.pp-vlist a');
+  if (a) return prSelect(a.dataset.sid, +a.dataset.i, true);     // 메뉴 안의 문장으로
   const p = ev.target.closest('.pr-ph');
   if (!p || $('#pp-text').disabled) return;
   const ta = $('#pp-text'), t = `{${p.dataset.ph}}`, a = ta.selectionStart, b = ta.selectionEnd;
@@ -2063,6 +2132,21 @@ function ppSetWidths(w) {
   if (w.r) g.style.setProperty('--pp-w3', w.r + 'px'); else g.style.removeProperty('--pp-w3');
 }
 function ppSaveWidths() { try { localStorage.setItem(PP_W_KEY, JSON.stringify(ppWidths)); } catch (e) {} }
+
+/* --- 전문 글자 크기 --- 10~20px 중 드롭다운으로 고른다(기본 13). 브라우저에 기억한다. */
+const PP_FS_KEY = 'pp-font-size', PP_FS_DEF = 13, PP_FS_MIN = 10, PP_FS_MAX = 20;
+function ppSetFs(v, save) {
+  const n = Number.isInteger(+v) && +v >= PP_FS_MIN && +v <= PP_FS_MAX ? +v : PP_FS_DEF;
+  $('#pp-doc').style.setProperty('--pp-fs', n + 'px');
+  $('#pp-fs').value = String(n);
+  if (save) { try { localStorage.setItem(PP_FS_KEY, String(n)); } catch (e) {} }
+}
+$('#pp-fs').innerHTML = Array.from({ length: PP_FS_MAX - PP_FS_MIN + 1 }, (_, i) => PP_FS_MIN + i)
+  .map(n => `<option value="${n}">${n}px${n === PP_FS_DEF ? ' (기본)' : ''}</option>`).join('');
+let ppFsSaved = null;
+try { ppFsSaved = localStorage.getItem(PP_FS_KEY); } catch (e) {}
+ppSetFs(ppFsSaved ?? PP_FS_DEF, false);
+$('#pp-fs').onchange = () => ppSetFs($('#pp-fs').value, true);
 let ppWidths = {};
 try { ppWidths = JSON.parse(localStorage.getItem(PP_W_KEY) || '{}') || {}; } catch (e) { ppWidths = {}; }
 ppSetWidths(ppWidths);
