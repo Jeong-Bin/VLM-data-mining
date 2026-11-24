@@ -414,7 +414,7 @@ body.nl-resizing video{pointer-events:none}
 .nl-line.has .nm{color:var(--fg);font-weight:600}
 .nl-line:not(.has) .nm{color:var(--muted)}
 .nl-rub{color:var(--muted);font-size:11px;line-height:1.45;margin:2px 0 4px;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 /* 날씨 축은 영어 줄과 한국어 줄을 함께 보여 주므로 3줄로 자르지 않는다. */
 .nl-rub.wx{display:block;white-space:pre-line}
 .nl-rub:empty{display:none}
@@ -2082,8 +2082,8 @@ $('#pp-head').onclick = () => {
 };
 $('#pp-hist').onclick = prHistory;
 $('#pp-phs').onclick = ev => {
-  const a = ev.target.closest('.pp-vlist a');
-  if (a) return prSelect(a.dataset.sid, +a.dataset.i, true);     // 메뉴 안의 문장으로
+  const link = ev.target.closest('.pp-vlist a');
+  if (link) return prSelect(link.dataset.sid, +link.dataset.i, true);     // 메뉴 안의 문장으로
   const p = ev.target.closest('.pr-ph');
   if (!p || $('#pp-text').disabled) return;
   const ta = $('#pp-text'), t = `{${p.dataset.ph}}`, a = ta.selectionStart, b = ta.selectionEnd;
