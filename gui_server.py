@@ -42,6 +42,7 @@ from pathlib import Path
 import config
 import evaluate_labels as EV
 from constrained_tier import TIER_VALUES, GROUP_RUBRICS
+import prompt_registry as PR
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
@@ -1506,6 +1507,123 @@ def read_result_rows(run_dir: Path) -> list[dict]:
     return rows
 
 
+# ---------------------------------------------------------------------------
+# [프롬프트] 탭: 문장은 prompt_registry 가 원본 .py 에서 읽고 고쳐 쓴다. 조립 검사와
+# 미리보기는 edge_case_mining(cv2/av)을 import 해야 해서 추론용 파이썬으로 따로
+# 돌린다(prompt_preview.py) - 이 서버는 표준 라이브러리만 쓴다.
+# ---------------------------------------------------------------------------
+_PROMPT_PY = None
+
+
+def prompt_python() -> str:
+    """추론 의존성(cv2, av)이 있는 파이썬. 스크립트(run_*.sh)가 고르는 것과 같은 순서."""
+    global _PROMPT_PY
+    if _PROMPT_PY:
+        return _PROMPT_PY
+    cands = [os.environ.get("PYBIN"), shutil.which("python3"),
+             "/home/etri/miniconda3/bin/python3", os.sys.executable]
+    for c in cands:
+        if not c:
+            continue
+        try:
+            r = subprocess.run([c, "-c", "import cv2, av, numpy, PIL"],
+                               capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0:
+            _PROMPT_PY = c
+            return c
+    raise RuntimeError("cv2/av 가 있는 파이썬을 찾지 못했습니다 (PYBIN 으로 지정)")
+
+
+def run_prompt_tool(*args: str, timeout: int = 120) -> dict:
+    r = subprocess.run([prompt_python(), str(ROOT / "prompt_preview.py"), *args],
+                       capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "errors": [(r.stderr or r.stdout or "출력 없음")[-1500:]]}
+
+
+def save_prompt(sid: str, text: str, base: str | None, user: str,
+                scene: str = "") -> dict:
+    """문장 하나를 원본 파일에 쓰고, 실제 조립을 검사한다. 실패하면 되돌린다.
+
+    sid 가 "scene|..." 이면 .py 가 아니라 분류 체계 파일(scene)의 문장이다.
+    """
+    if sid.startswith("scene|"):
+        res = PR.write_scene(scene, sid, text, base, user)
+        if res["src_before"] is None:
+            return {"changed": False}
+        chk = run_prompt_tool("--preview", json.dumps(
+            {"scene": res["file"], "unknown": True, "weather": True,
+             "time_spans": "inline"}))
+        chk = ({"ok": True, "n": 1} if "text" in chk
+               else {"ok": False, "errors": chk.get("errors") or ["?"]})
+        sid = res["file"] + ":" + sid
+    else:
+        res = PR.write(sid, text, base, user)
+        if res["src_before"] is None:                   # 바뀐 것 없음
+            return {"changed": False}
+        chk = run_prompt_tool("--check")
+    if not chk.get("ok"):
+        PR.restore_file(res["file"], res["src_before"])
+        raise ValueError("조립 검사에 실패해 되돌렸습니다: "
+                         + "; ".join(chk.get("errors") or ["?"]))
+    PR.log_history(sid, user, res["before"], res["after"],
+                   datetime.now().isoformat(timespec="seconds"))
+    print(f"[prompt] {user or 'local'}: {sid} 수정 ({res['file']})", flush=True)
+    return {"changed": True, "file": res["file"], "check": chk}
+
+
+def prompt_runs(limit: int = 40) -> list[dict]:
+    """[프롬프트] 탭의 "어느 실행의 설정으로 볼까" 목록 - 최근 실행의 run_config 에서
+    프롬프트를 정하는 옵션만 뽑는다(prompt_preview.build 의 옵션 이름)."""
+    out = []
+    for d in run_dirs():
+        f = d / "run_config.json"
+        if not f.exists():
+            continue
+        try:
+            cfg = config.read_run_config(f)
+        except (OSError, ValueError):
+            continue
+        a, k = cfg.get("argv") or {}, cfg.get("key") or {}
+        pick = lambda *names, default=None: next(
+            (src[n] for n in names for src in (a, k) if n in src and src[n] is not None),
+            default)
+        scene = Path(str(pick("scene_json", default="") or "")).name
+        ts = pick("time_spans")
+        ts = "inline" if ts is True else (ts or "")
+        weather_only = bool(pick("weather_only", "difficulty_only", default=False))
+        opts = {
+            "scene": scene if (ROOT / scene).is_file() and scene else "",
+            "unknown": bool(pick("unknown_classes", default=False)),
+            "group": pick("group", default="all") or "all",
+            "timeline": bool(pick("timeline", default=False)),
+            "score": bool(pick("score_classes", default=True)),
+            "weather": bool(pick("weather", "difficulty", default=False)) or weather_only,
+            "weather_only": weather_only,
+            "weather_tags": bool(pick("weather_tags", default=False)),
+            "time_spans": ts,
+            "ego": bool(pick("use_egomotion", default=True)),
+            "fps": pick("clip_fps", default=2.0),
+            "frames": pick("clip_max_frames", default=80),
+            "video": bool(pick("clip_video_input", "video_input", default=True)),
+            "n_views": 1 if pick("single_view", default=True) else 3,
+            "explain_traj": bool(pick("explain_traj", default=False)),
+        }
+        out.append({"name": rel_run_name(d), "ts": cfg.get("timestamp", ""),
+                    "memo": pick("memo", default="") or "",
+                    "prompt_sha": k.get("prompt_sha"), "scene_missing": not opts["scene"],
+                    "recheck": (d / "evaluation_before_recheck.log").exists()
+                    or any(d.glob("recheck*")),
+                    "opts": opts})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     model = opts.get("model", "Qwen/Qwen3-VL-8B-Instruct")
     spec = MODELS.get(model)
@@ -1553,15 +1671,9 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
         cmd += ["--scene-json", str(ROOT / opts["scene_json"])]
     if opts.get("use_egomotion"):
         cmd += ["--use-egomotion"]
-    # 궤적 드롭박스는 "center+explain" 처럼 모드와 설명 여부를 한 값에 담는다.
-    # 화면에서 둘을 따로 고르게 하면 "설명만 켜고 궤적은 끈" 무의미한 조합이
-    # 생기므로, 조합 자체를 선택지로 두고 여기서 두 플래그로 나눈다.
-    traj = opts.get("traj") or ""
-    if traj:
-        mode, _, suffix = traj.partition("+")
-        cmd += ["--traj", mode]
-        if suffix == "explain":
-            cmd += ["--explain-traj"]
+    # 궤적 오버레이(--traj / --explain-traj)는 GUI 에서 뺐다(2026-11-24).
+    # 옛 작업 기록의 opts 에 "traj" 가 남아 있어도 넘기지 않는다 - 필요하면
+    # 스크립트를 직접 실행한다.
     # 시각화 기본값이 스크립트마다 반대다: labeled_* 는 off(--viz 로 켬),
     # nas_* 는 on(--no-viz 로 끔). 켤 때는 --viz-normal/--viz-special 로
     # 어느 쪽이든 명시적으로 켜지고, 끌 때는 nas_* 에만 --no-viz 가 필요하다.
@@ -1998,6 +2110,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("forbidden", 403)
             return self._send_file(ROOT / rel, download=q.get("dl") == "1")
 
+        if p == "/api/prompts":
+            out = PR.listing()
+            out["scenes"] = list_scene_files()
+            out["can_edit"] = self._prompt_admin()
+            out["ph"] = PR.PH
+            return self._json(out)
+        if p == "/api/prompts/history":
+            return self._json({"history": PR.history(q.get("id") or None)})
+        if p == "/api/prompts/runs":
+            return self._json({"runs": prompt_runs()})
+
         if p == "/api/evaluation_log":
             d = RESULTS / q.get("name", "")
             f = d / "evaluation.log"
@@ -2021,7 +2144,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._err(f"{type(e).__name__}: {e}", 500)
 
+    def _prompt_admin(self) -> bool:
+        """프롬프트 원본을 고칠 수 있는가. SSH 터널로 들어온 요청은 모두 로컬이라
+        _full_access 만으로는 라벨러도 통과하므로, 로그인 기능이 있으면 관리자만."""
+        if NL is None:
+            return self._is_local()
+        me = self._me()
+        return bool(me and me.get("admin"))
+
     def _post(self, p, b):
+        if p == "/api/prompts":
+            if not self._prompt_admin():
+                return self._err("프롬프트 원본은 관리자 계정만 고칠 수 있습니다", 403)
+            who = (self._me() or {}).get("user") or "local"
+            try:
+                res = save_prompt(b.get("id") or "", b.get("text") or "", b.get("base"), who,
+                                  scene=b.get("scene") or "")
+            except PR.ConflictError as e:
+                return self._err(str(e), 409)
+            except (ValueError, KeyError) as e:
+                return self._err(str(e).strip("'\""), 400)
+            return self._json(res)
+        if p == "/api/prompts/preview":
+            return self._json(run_prompt_tool("--preview", json.dumps(b.get("opts") or {})))
+        if p == "/api/prompts/trace":
+            return self._json(run_prompt_tool("--trace", json.dumps(b.get("opts") or {})))
         if p == "/api/label":
             name = b.get("labels") or Path(config.LABELS_JSON).name
             uuid = (b.get("uuid") or "").strip()

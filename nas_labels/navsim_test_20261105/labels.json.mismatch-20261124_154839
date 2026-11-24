@@ -1,0 +1,738 @@
+{
+  "_meta": {
+    "labeled_by": "admin, hjb",
+    "date": "2026-11-10",
+    "source_run": "",
+    "guide": "",
+    "dataset": "/volume1/OPEN_DATASET/NAVSIM/20261105",
+    "view": "cam_f0",
+    "taxonomy": "scene_category_3.2.json",
+    "generated_from": "history.jsonl (nas_labeling.py)"
+  },
+  "clips": {
+    "041dce99556f5e3a": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "056de234befb58b0": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "07ef2e232c8450f9": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "08defb7fe7245c72": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "0c59cc6853ad5c8b": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "0ffdeabd39a457af": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "128456bdbcca5aab": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "1b16c017cd6b5b3c": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "1ca63db1256d5fba": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "1ee135b299e85b36": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "22634cd0f97b5d02": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2287736c9f195009": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2b89524393085a95": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2b95d7c743de5084": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2bdba5e20abb5efa": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2c2a267fb2fc58c3": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "2d84e5a347c950b0": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "300345559ffe5192": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "30659b25ee3458a7": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "33e9cb12d44e544e": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin-hjb"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "348cc3fee1f85de1": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1,
+        "Road Construction": 3
+      },
+      "Dynamic object": 1,
+      "Driving environment": 3,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "36b912a9d3805b84": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "3b7f246d266b5d57": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "3cd57e04392c5463": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "46a2e9474a5a5eca": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "477045d84aa75534": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4a3575d2e7cd510d": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4a362145fea85cce": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4c7a22bc1dcc5b23": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 3
+      },
+      "Dynamic object": 3,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4cde54b2e0445dc8": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4e7d3e942d785dc5": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "4eb28a5f89765e18": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1,
+        "Road Construction": 3
+      },
+      "Dynamic object": 1,
+      "Driving environment": 3,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "57703416df515a0f": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1,
+        "Cyclist on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "58dd602f39c15f1f": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "5cc08fe99dee59e4": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "5ddbb30a6f0052ca": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "5eb86b83f9aa58b6": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Road Construction": 1
+      },
+      "Dynamic object": 0,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 1,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "6903d6ef76fa5d96": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "6e8d1690f3e75b22": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {
+        "Pedestrian on Road": 1,
+        "Road Construction": 1
+      },
+      "Dynamic object": 1,
+      "Driving environment": 1,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    },
+    "72bdf3527d8c51cb": {
+      "labeler": {
+        "id": "hjb",
+        "name": "홍정빈"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
+      },
+      "note": ""
+    }
+  }
+}

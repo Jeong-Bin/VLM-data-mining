@@ -182,11 +182,19 @@ class Auth:
         store.mkdir(parents=True, exist_ok=True)
 
     # --- 계정 ---
+    # 삭제한 계정도 users.json 에 남긴다("deleted": 삭제 시각). 비밀번호 해시는
+    # 지워 로그인은 못 하게 하고, 표시 이름은 남겨 그 계정이 저장한 라벨의
+    # labeler {"id", "name"} 가 그대로 이어지게 한다. 같은 아이디를 다른 사람이
+    # 다시 쓰면 이력에서 두 사람의 라벨이 섞이므로 재사용도 막는다.
     def users(self) -> dict:
+        """삭제한 계정까지 모두. 이름 조회용 - 목록/권한 판단에는 active_users."""
         try:
             return json.loads(self.users_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+
+    def active_users(self) -> dict:
+        return {k: v for k, v in self.users().items() if not v.get("deleted")}
 
     def _save_users(self, users: dict):
         _atomic_write(self.users_path, json.dumps(users, ensure_ascii=False, indent=2))
@@ -205,6 +213,8 @@ class Auth:
             raise ValueError("비밀번호는 4자 이상이어야 합니다")
         with self.lock:
             users = self.users()
+            if (users.get(uid) or {}).get("deleted"):
+                raise ValueError(f"삭제된 계정의 아이디라 다시 쓸 수 없습니다: {uid}")
             if create and uid in users:
                 raise ValueError(f"이미 있는 아이디: {uid}")
             if not create and uid not in users:
@@ -221,18 +231,55 @@ class Auth:
             users[uid] = u
             self._save_users(users)
 
-    def del_user(self, uid: str):
+    def del_user(self, uid: str, by: str | None = None):
+        """계정 삭제 = 로그인 불가 + 목록에서 숨김. 이름과 라벨 이력은 남긴다."""
+        if by and uid == by:
+            raise ValueError("자기 계정은 삭제할 수 없습니다")
         with self.lock:
             users = self.users()
-            if uid not in users:
+            u = users.get(uid)
+            if not u or u.get("deleted"):
                 raise ValueError(f"없는 아이디: {uid}")
-            del users[uid]
+            if u.get("admin") and not any(
+                    v.get("admin") and not v.get("deleted")
+                    for k, v in users.items() if k != uid):
+                raise ValueError("마지막 관리자는 삭제할 수 없습니다")
+            for k in ("salt", "hash", "iter"):
+                u.pop(k, None)
+            u.update(admin=False, deleted=now_iso(), deleted_by=by or "")
+            self._save_users(users)
+
+    def set_name(self, uid: str, name: str):
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("이름을 입력하세요")
+        if len(name) > NAME_MAX:
+            raise ValueError(f"이름은 {NAME_MAX}자 이내로 입력하세요")
+        with self.lock:
+            users = self.users()
+            u = users.get(uid)
+            if not u or u.get("deleted"):
+                raise ValueError(f"없는 아이디: {uid}")
+            u["name"] = name
+            self._save_users(users)
+
+    def set_admin(self, uid: str, admin: bool):
+        with self.lock:
+            users = self.users()
+            u = users.get(uid)
+            if not u or u.get("deleted"):
+                raise ValueError(f"없는 아이디: {uid}")
+            if u.get("admin") and not admin and not any(
+                    v.get("admin") and not v.get("deleted")
+                    for k, v in users.items() if k != uid):
+                raise ValueError("마지막 관리자의 권한은 내릴 수 없습니다")
+            u["admin"] = bool(admin)
             self._save_users(users)
 
     def check(self, uid: str, pw: str) -> bool:
         u = self.users().get(uid)
-        if not u:
-            # 없는 아이디도 같은 시간이 걸리게 - 응답 시간으로 아이디 유무를 못 알게.
+        if not u or u.get("deleted") or "hash" not in u:
+            # 없는 아이디(삭제한 계정 포함)도 같은 시간이 걸리게 - 응답 시간으로 아이디 유무를 못 알게.
             self._hash(pw or "", b"x" * 16)
             return False
         got = hashlib.pbkdf2_hmac("sha256", (pw or "").encode("utf-8"),
@@ -285,7 +332,9 @@ class Auth:
         if not sess or sess.get("exp", 0) < time.time():
             return None
         u = self.users().get(sess["user"])
-        return self.public(sess["user"], u) if u else None   # 삭제된 계정은 무효
+        if not u or u.get("deleted"):
+            return None                                       # 삭제된 계정은 무효
+        return self.public(sess["user"], u)
 
 
 # ---------------------------------------------------------------------------
@@ -1490,7 +1539,7 @@ class LabelingService:
                 ds = self._ds(q)
                 return h._json(dict(ds.assign_summary(), users=[
                     {"user": k, "name": v.get("name", k), "admin": bool(v.get("admin"))}
-                    for k, v in sorted(self.auth.users().items())]))
+                    for k, v in sorted(self.auth.active_users().items())]))
             if ep == "poll":
                 return h._json(self._ds(q).poll(int(q.get("since") or 0), uid))
             if ep == "video":
@@ -1506,7 +1555,7 @@ class LabelingService:
                                  src.size_of(ds.view, u), "video/mp4", None)
             if ep == "users" and me["admin"]:
                 return h._json({"users": [self.auth.public(k, v)
-                                          for k, v in sorted(self.auth.users().items())]})
+                                          for k, v in sorted(self.auth.active_users().items())]})
             return h._err("unknown endpoint: " + ep, 404)
 
         if ep == "save":
@@ -1524,7 +1573,7 @@ class LabelingService:
         if ep in ("assign", "assign_auto"):
             if not me["admin"]:
                 return h._err("관리자만 분배할 수 있습니다", 403)
-            ds, known = self._ds(b), self.auth.users()
+            ds, known = self._ds(b), self.auth.active_users()
             if ep == "assign":
                 target = (b.get("user") or "").strip() or None
                 if target and target not in known:
@@ -1541,12 +1590,28 @@ class LabelingService:
                 return h._err("현재 비밀번호가 맞지 않습니다", 400)
             self.auth.set_user(uid, b.get("new") or "")
             return h._json({"ok": True})
-        if ep == "useradd":
+        # 계정 관리(관리자): 추가는 라벨러로 만들고, 권한/비밀번호/삭제는 계정
+        # 목록의 행마다 따로 부른다.
+        if ep in ("useradd", "userpw", "username", "userrole", "userdel"):
             if not me["admin"]:
                 return h._err("관리자만 할 수 있습니다", 403)
-            self.auth.set_user((b.get("user") or "").strip(), b.get("password") or "",
-                               name=(b.get("name") or "").strip() or None,
-                               admin=bool(b.get("admin")), create=not b.get("reset"))
+            target = (b.get("user") or "").strip()
+            try:
+                if ep == "useradd":
+                    self.auth.set_user(target, b.get("password") or "",
+                                       name=(b.get("name") or "").strip() or None,
+                                       admin=False, create=True)
+                elif ep == "userpw":
+                    self.auth.set_user(target, b.get("password") or "")
+                elif ep == "username":
+                    self.auth.set_name(target, b.get("name") or "")
+                elif ep == "userrole":
+                    self.auth.set_admin(target, bool(b.get("admin")))
+                else:
+                    self.auth.del_user(target, by=uid)
+            except ValueError as e:
+                return h._err(str(e), 400)
+            print(f"[nas_label] {ep}: {target} by {uid}", flush=True)
             return h._json({"ok": True})
         return h._err("unknown endpoint: " + ep, 404)
 
@@ -1590,12 +1655,14 @@ def main():
             print(f"변경: {args.user}")
         elif args.cmd == "userdel":
             auth.del_user(args.user)
-            print(f"삭제: {args.user}")
+            print(f"삭제: {args.user} (로그인 불가, 이름과 라벨 이력은 남김)")
         elif args.cmd == "users":
             for k, v in sorted(auth.users().items()):
-                print(f"{k:20s} {v.get('name', ''):16s} {'admin' if v.get('admin') else ''}")
+                tag = (f"deleted {v['deleted'][:10]}" if v.get("deleted")
+                       else "admin" if v.get("admin") else "")
+                print(f"{k:20s} {v.get('name', ''):16s} {tag}")
         elif args.cmd == "import":
-            if args.user not in auth.users():
+            if args.user not in auth.active_users():
                 sys.exit(f"없는 계정: {args.user}")
             svc = LabelingService(warm=False)
             ds = svc.datasets.get(args.dataset) or sys.exit(f"없는 데이터셋: {args.dataset}")

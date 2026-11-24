@@ -897,19 +897,29 @@ $('#nl-acct').onclick = async () => {
   if (me.admin) {
     try {
       const j = await nlapi('users');
+      // 행마다 권한 드롭다운 / 이름 변경 / 비밀번호 변경 / 계정 삭제. 자기 계정은 권한과
+      // 삭제를 막는다(스스로 관리자를 내려놓거나 지워 잠기는 것을 막는다).
       users = `<h3 style="margin-top:16px">계정 목록</h3>
-        <table><thead><tr><th>아이디</th><th>이름</th><th>권한</th></tr></thead><tbody>
-        ${j.users.map(u => `<tr><td class="mono">${esc(u.user)}</td><td>${esc(u.name)}</td>
-          <td>${u.admin ? '관리자' : '라벨러'}</td></tr>`).join('')}</tbody></table>
-        <h3 style="margin-top:16px">계정 추가 / 비밀번호 초기화</h3>
+        <table id="nl-a-list"><thead><tr><th>아이디</th><th>이름</th><th>권한</th><th></th></tr></thead><tbody>
+        ${j.users.map(u => {
+          const mine = u.user === me.user;
+          return `<tr data-user="${esc(u.user)}" data-name="${esc(u.name)}">
+          <td class="mono">${esc(u.user)}</td><td>${esc(u.name)}</td>
+          <td><select class="nl-a-role" ${mine ? 'disabled title="자기 계정의 권한은 바꿀 수 없습니다"' : ''}>
+            <option value="0" ${u.admin ? '' : 'selected'}>라벨러</option>
+            <option value="1" ${u.admin ? 'selected' : ''}>관리자</option></select></td>
+          <td style="white-space:nowrap"><button class="nl-a-rename">이름 변경</button>
+            <button class="nl-a-pw">비밀번호 변경</button>
+            <button class="danger nl-a-del" style="margin-left:18px" ${mine ? 'disabled title="자기 계정은 삭제할 수 없습니다"' : ''}>계정 삭제</button></td></tr>`;
+        }).join('')}</tbody></table>
+        <h3 style="margin-top:16px">계정 추가</h3>
         <div class="row">
           <label>아이디<input type="text" id="nl-a-user" size="12"></label>
           <label>이름<input type="text" id="nl-a-name" size="10"></label>
           <label>비밀번호<input type="password" id="nl-a-pw" size="12"></label>
-          <label class="chk"><input type="checkbox" id="nl-a-admin">관리자</label>
-          <label class="chk"><input type="checkbox" id="nl-a-reset">기존 계정 비밀번호 초기화</label>
-          <button class="primary" id="nl-a-go">적용</button>
-        </div>`;
+          <button class="primary" id="nl-a-go">추가</button>
+        </div>
+        <p class="muted" style="margin:6px 0 0">새 계정은 라벨러로 만들어집니다. 권한은 위 목록에서 바꿉니다.</p>`;
     } catch (e) { users = `<p class="muted">${esc(e.message)}</p>`; }
   }
   showModal(`<h2>계정 - ${esc(me.name)} (${esc(me.user)})</h2>
@@ -932,11 +942,123 @@ $('#nl-acct').onclick = async () => {
   if ($('#nl-a-go')) $('#nl-a-go').onclick = async () => {
     try {
       await nlapi('useradd', { user: $('#nl-a-user').value.trim(), name: $('#nl-a-name').value.trim(),
-        password: $('#nl-a-pw').value, admin: $('#nl-a-admin').checked, reset: $('#nl-a-reset').checked });
-      toast('적용했습니다'); closeModal(); $('#nl-acct').click();
+        password: $('#nl-a-pw').value });
+      toast('계정을 추가했습니다'); closeModal(); $('#nl-acct').click();
     } catch (e) { toast(e.message); }
   };
+  const list = $('#nl-a-list');
+  if (list) {
+    list.onchange = async ev => {
+      const sel = ev.target.closest('.nl-a-role');
+      if (!sel) return;
+      const tr = sel.closest('tr'), admin = sel.value === '1';
+      try {
+        await nlapi('userrole', { user: tr.dataset.user, admin });
+        toast(`${tr.dataset.user}: ${admin ? '관리자' : '라벨러'}로 바꿨습니다`);
+      } catch (e) { sel.value = admin ? '0' : '1'; toast(e.message); }
+    };
+    list.onclick = async ev => {
+      const btn = ev.target.closest('button');
+      if (!btn || btn.disabled) return;
+      const tr = btn.closest('tr'), who = `${tr.dataset.name} (${tr.dataset.user})`;
+      if (btn.classList.contains('nl-a-rename')) {
+        const name = await askNewName(who, tr.dataset.name);
+        if (name == null) return;
+        try {
+          await nlapi('username', { user: tr.dataset.user, name });
+          toast(`${tr.dataset.user}: 이름을 ${name}(으)로 바꿨습니다`);
+          closeModal(); $('#nl-acct').click();
+        } catch (e) { toast(e.message); }
+      } else if (btn.classList.contains('nl-a-pw')) {
+        const pw = await askNewPassword(who);
+        if (pw == null) return;
+        try {
+          await nlapi('userpw', { user: tr.dataset.user, password: pw });
+          toast(`${tr.dataset.user}: 비밀번호를 변경했습니다`);
+        } catch (e) { toast(e.message); }
+      } else if (btn.classList.contains('nl-a-del')) {
+        if (!await askYesNo('이 계정을 정말 삭제하시겠습니까?',
+          `${who}\n로그인할 수 없게 되고 계정 목록에서 빠집니다.\n`
+          + '이 계정이 저장한 라벨은 라벨러 표시(아이디·이름)와 함께 그대로 남습니다.\n'
+          + '같은 아이디는 다시 만들 수 없습니다.')) return;
+        try {
+          await nlapi('userdel', { user: tr.dataset.user });
+          toast(`${tr.dataset.user}: 계정을 삭제했습니다`); closeModal(); $('#nl-acct').click();
+        } catch (e) { toast(e.message); }
+      }
+    };
+  }
 };
+
+// 이름 변경 창. 새 이름을 돌려준다. 취소하거나 그대로면 null.
+function askNewName(who, cur) {
+  return new Promise(resolve => {
+    const el = document.createElement('div');
+    el.className = 'modal nl-ask';
+    el.innerHTML = `<div class="box" role="dialog" aria-modal="true">
+      <p style="margin:0 0 10px;line-height:1.6">${esc(who)} 의 이름을 변경합니다.</p>
+      <label>새 이름<input type="text" data-f="a" maxlength="32"></label>
+      <p class="muted" data-f="msg" style="margin:6px 0 0;min-height:1.2em"></p>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button class="primary" data-a="1">변경</button><button data-a="0">취소</button></div></div>`;
+    const inp = el.querySelector('[data-f="a"]'), msg = el.querySelector('[data-f="msg"]');
+    inp.value = cur || '';
+    const done = v => { document.removeEventListener('keydown', key, true); el.remove(); resolve(v); };
+    const ok = () => {
+      const v = inp.value.trim();
+      if (!v) { msg.textContent = '이름을 입력하세요'; return; }
+      done(v === cur ? null : v);
+    };
+    const key = ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(null); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); ok(); }
+    };
+    el.onclick = ev => {
+      if (ev.target === el) return done(null);
+      const a = ev.target.closest('[data-a]');
+      if (a) a.dataset.a === '1' ? ok() : done(null);
+    };
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(el);
+    inp.focus(); inp.select();
+  });
+}
+
+// 비밀번호 변경 창. 새 비밀번호(확인 포함)를 받아 돌려준다. 취소하면 null.
+function askNewPassword(who) {
+  return new Promise(resolve => {
+    const el = document.createElement('div');
+    el.className = 'modal nl-ask';
+    el.innerHTML = `<div class="box" role="dialog" aria-modal="true">
+      <p style="margin:0 0 10px;line-height:1.6">${esc(who)} 의 비밀번호를 변경합니다.</p>
+      <div class="row" style="flex-direction:column;align-items:stretch;gap:6px">
+        <label>새 비밀번호<input type="password" data-f="a"></label>
+        <label>새 비밀번호 확인<input type="password" data-f="b"></label></div>
+      <p class="muted" data-f="msg" style="margin:6px 0 0;min-height:1.2em"></p>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button class="primary" data-a="1">변경</button><button data-a="0">취소</button></div></div>`;
+    const f = k => el.querySelector(`[data-f="${k}"]`);
+    const done = v => { document.removeEventListener('keydown', key, true); el.remove(); resolve(v); };
+    const ok = () => {
+      const a = f('a').value;
+      if (a.length < 4) { f('msg').textContent = '비밀번호는 4자 이상이어야 합니다'; return; }
+      if (a !== f('b').value) { f('msg').textContent = '두 비밀번호가 서로 다릅니다'; return; }
+      done(a);
+    };
+    const key = ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); done(null); }
+      else if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); ok(); }
+    };
+    el.onclick = ev => {
+      if (ev.target === el) return done(null);
+      const a = ev.target.closest('[data-a]');
+      if (a) a.dataset.a === '1' ? ok() : done(null);
+    };
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(el);
+    f('a').focus();
+  });
+}
 
 /* ---------- 오토라벨 검수 ----------
    상태 필터가 '오토라벨(미검수)'면 [다음]과 [저장 후 다음]이 미검수 오토라벨 클립으로

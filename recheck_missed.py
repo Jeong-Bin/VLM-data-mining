@@ -131,27 +131,11 @@ def build_question(intro: str, behavior: str, observation: str, lab: dict) -> st
     title, rubric = rubric_of(group)
     scale = "\n".join(f"     {v} = {rubric[v]}" for v in sorted(rubric) if v >= 1)
     present = values_text([v for v in rubric if v >= 1])
-    facts = (f"\nHOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle "
-             f"sensors, not a guess):\n{behavior}\n" if behavior else "")
-    return f"""{intro}
-{facts}
-An earlier look at this clip described it as: "{observation}"
-
-Check ONE scenario type only:
-{entry}
-
-Does this clip contain an element that counts as this type? Decide only by the
-type's description and its "NOT this class" lines - never by whether the
-ego-vehicle reacted to it. If it counts, also score how much it made driving
-harder for the ego-vehicle ({group} - {title}):
-{scale}
-Slowing or stopping is routine (signals, junctions, queues), so treat the
-ego-vehicle's own braking as evidence only when the video shows what caused it.
-
-Respond with ONLY a JSON object, no other text:
-{{"reason": "<what you see of this type and what it did>",
- "present": <true or false>,
- "score": <integer {present} if present, otherwise 0>}}"""
+    import prompts as PT
+    facts = PT.fill(PT.P_RECHECK_FACTS, behavior=behavior) if behavior else ""
+    return PT.fill(PT.P_RECHECK, intro=intro, facts=facts, observation=observation,
+                   entry=entry, group=group, title=title, scale=scale,
+                   present=present)
 
 
 def parse_answer(text: str) -> dict:

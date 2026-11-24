@@ -97,21 +97,12 @@ def weather_block() -> str:
     장면(야간 + 젖은 노면)이 섞여 있어 한 식으로 누르기 어렵다. 전체 난이도가
     필요해지면 요인 값에서 계산한다.
     """
-    lines = []
-    for key, name in WEATHER_FACTORS:
-        lines.append(f"   {name} ({key}) - judge {WEATHER_ONLY[key]}:\n"
-                     f"{WEATHER_SCALES[key]}")
-    factors = "\n".join(lines)
-    return f"""   Rate the driving conditions of this scene on an integer scale from
-   {WEATHER_MIN} to {WEATHER_MAX}. Rate each factor on its own, judging ONLY what that
-   factor names and ignoring the others:
-{factors}
-   Give each rating one short sentence saying what you saw that justifies it.
-   Name only the condition you actually saw - do not copy the wording of a
-   level when it does not describe this scene.
-   These ratings describe conditions, not edge-cases: a clear empty road at
-   noon is {WEATHER_MIN} everywhere, and rating it so is the correct answer.
-"""
+    factors = "\n".join(
+        fill(P_WEATHER_FACTOR, name=name, key=key, only=WEATHER_ONLY[key],
+             scale=WEATHER_SCALES[key])
+        for key, name in WEATHER_FACTORS)
+    return fill(P_WEATHER_BLOCK, wmin=WEATHER_MIN, wmax=WEATHER_MAX,
+                factors=factors)
 
 
 # --weather-tags: 비/눈/안개 태그. 라벨 파일의 "rain_snow_fog" 와 같은 세 낱말만
@@ -131,14 +122,314 @@ WEATHER_TAGS = ("rain", "snow", "fog")
 
 def weather_tags_block() -> str:
     """날씨 단계 끝에 붙일 태그 지시문."""
-    return """   Last, tag which of rain, snow and fog appear anywhere in the clip, using
-   only these three words: "rain" for rain falling, "snow" for snow falling or
-   snow lying on or beside the road, "fog" for fog or mist that limits how far
-   you can see. Give an empty list when none of them appears.
-"""
+    return P_WEATHER_TAGS
 
 
 def weather_tags_field() -> str:
     """JSON 틀의 태그 칸 한 줄(맨 끝 칸)."""
     words = ", ".join(f'"{t}"' for t in WEATHER_TAGS)
     return f' "rain_snow_fog": [<zero or more of {words}>],\n'
+
+
+# ===========================================================================
+# 프롬프트 템플릿 - VLM 에 들어가는 문장
+# ===========================================================================
+# GUI [프롬프트] 탭이 이 파일의 P_* 상수를 읽고 고쳐 쓴다(prompt_registry.py).
+# 상수 하나가 화면의 항목 하나다. 문장은 여기서만 고치고, 조립 순서와 조건
+# (어느 옵션에서 어느 문장이 들어가는가)은 edge_case_mining.py 등의 코드가 정한다.
+#
+# {name} 은 자리표시자다. fill() 이 아는 이름만 채우고 나머지 중괄호는 그대로
+# 두므로 JSON 예시의 {"..."} 는 이스케이프하지 않는다. 자리표시자를 지우거나
+# 새로 만들면 조립 결과가 깨지므로 GUI 가 저장 전에 막는다.
+#
+# 이 상수들을 고치면 prompt_sha 가 바뀐다 - 그 전에 시작한 실행은 --resume 으로
+# 이어받을 수 없다(설정이 다른 실행이 한 CSV 에 섞이지 않게).
+import re as _re
+
+_PLACEHOLDER = _re.compile(r"\{([a-z_][a-z0-9_]*)\}")
+
+
+def fill(template: str, **values) -> str:
+    """template 의 {이름} 을 values 로 채운다. 모르는 이름은 그대로 둔다.
+
+    str.format 을 쓰지 않는 이유: 프롬프트에 JSON 예시({"observation": ...})가
+    많아 format 이면 모든 중괄호를 {{ }} 로 써야 하고, 그러면 GUI 에서 읽고
+    고치기 어렵다. 한 번에 치환하므로 채워 넣은 값 안의 {..} 는 다시 건드리지
+    않는다(모델이 쓴 서술을 넣어도 안전).
+    """
+    return _PLACEHOLDER.sub(
+        lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0),
+        template)
+
+
+def placeholders(template: str) -> list:
+    """template 에 든 자리표시자 이름(등장 순서, 중복 제거)."""
+    return list(dict.fromkeys(_PLACEHOLDER.findall(template)))
+
+
+# --- 도입부 (edge_case_mining.clip_intro) ----------------------------------
+P_INTRO_VIDEO = """You are an autonomous-driving scene analyst. You are shown a
+{span}-second video from the vehicle's {camera} camera, sampled at about
+{fps} frame per second. Each frame is tagged with its timestamp, and the LAST
+frame is the most recent moment. Read it as a sequence: what changes over time
+tells you how the scene and the ego-vehicle evolved."""
+
+P_INTRO_IMAGES = """You are an autonomous-driving scene analyst. You are shown {what}.
+The LAST image is the most recent moment. Read them as a sequence: what changes
+from one image to the next tells you how the scene and the ego-vehicle evolved."""
+
+P_INTRO_WHAT_ONE_VIEW = ("{n_frames} images from the vehicle's {camera} camera, "
+                         "in time order, about {gap} second apart, covering "
+                         "roughly {span} seconds of driving")
+
+P_INTRO_WHAT_VIEWS = ("{n_frames} images in time order from {n_views} "
+                      "synchronized camera views, about {gap} second apart per "
+                      "view, covering roughly {span} seconds of driving")
+
+# --- 과제 설명과 클래스 메뉴 (build_nureasoning_prompt) --------------------
+P_TASK = """{intro}{traj_note}
+{fact_block}
+Your job is to decide whether this clip contains any edge-case element - a rare
+or unusual road situation - and to name which of the types below it matches.
+{job_note}
+
+SCENARIO TYPES:
+{class_menu}
+
+List EVERY type you can actually see. What decides whether an element counts is
+the type's description and its "NOT this class" lines - never whether the
+ego-vehicle reacted to it. An element the ego-vehicle drove past without slowing
+or steering can still count{influence_ref}. If you see no unusual element at all, return
+an empty list.
+
+Work through these steps in order:
+{steps}
+{answer}"""
+
+P_JOB_NOTE_SCORED = ("Whether an element counts never depends on how difficult "
+                     "it made the\ndriving - that is scored separately, after "
+                     "the types are named.")
+
+P_JOB_NOTE_UNSCORED = "You are NOT rating how difficult or how valuable the clip is."
+
+P_INFLUENCE_REF = "; how much it changed the driving is scored\nseparately in step 5"
+
+# --- 자차 주행 정보 --------------------------------------------------------
+P_FACT_BLOCK = """
+HOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle sensors, not a
+guess - use this for step 2 and {behavior_use}):
+{behavior_facts}
+"""
+
+P_FACT_USE_SCORED = "for the scores in step 5"
+
+P_FACT_USE_UNSCORED = "for nothing else"
+
+P_BEHAVIOR_HINT = """
+   The measured ego behaviour above says what the vehicle did, not
+   why. Slowing or stopping is routine (signals, junctions, queues),
+   so treat it as evidence only when the video shows what caused it."""
+
+P_TRAJ_NOTE = ("\nA green line is drawn on the frames: it marks the "
+               "ego-vehicle's own path over the next {horizon} "
+               "seconds. It is an overlay, not an object in the scene.")
+
+# --- 추론 단계 -------------------------------------------------------------
+P_STEP1 = """1. Scene Description: the road environment and the visible agents or objects.
+   Do not describe lighting or weather."""
+
+P_STEP1_TIMELINE = """1. Scene Description: walk through the clip in time order. A 20-second clip
+   often passes through more than one distinct situation, so describe them
+   one at a time with the rough timestamp of each, rather than blending the
+   whole clip into a single summary - for example "0-6 s: crossing a railroad;
+   8-20 s: a pedestrian steps into the lane between parked cars". Cover the
+   road environment and the visible agents or objects in each. If a stretch
+   has nothing worth noting, say so instead of inventing something.
+   Do not describe lighting or weather."""
+
+P_STEP2 = """2. Ego Behaviour Summary: the ego-vehicle's speed profile, lateral behaviour,
+   and right-of-way behaviour. State explicitly whether its behaviour is
+   unchanged/typical."""
+
+P_STEP3 = """3. Unusual Elements: list every unusual element."""
+
+P_STEP3_TIMELINE = """3. Unusual Elements: go back over every situation you listed in step 1
+   and check each one against the scenario types. An element that appears in
+   only part of the clip counts exactly as much as one that lasts throughout,
+   so a type you named in step 1 must not disappear here. List every unusual
+   element."""
+
+P_STEP3_ROAD = """
+   The road itself counts as an element when its surface is unusual - an
+   unpaved, dirt or gravel road is listed here like any object."""
+
+P_STEP4 = """{step_no}. Scenario Types: name every scenario type from the list above that
+   matches an element in step 3, copying the names EXACTLY. An element that a
+   type's "NOT this class" lines exclude is not named. If none matches,
+   give an empty list.
+"""
+
+P_STEP5 = """{step_no}. Difficulty Scores: give {who}
+   one score from 0 to 4 for how much the types of that group made driving
+   harder for the ego-vehicle in this clip. A group none of whose types you named in step
+   {prev_step} scores 0; a group whose types you named scores at least 1.
+   Score what each element is DOING, never its name alone - the same object is
+   routine or serious depending on what it is doing and where it is.
+   Score the element, or the situation, that made driving hardest. A single
+   element can earn any score, up to 4 - the number of elements never sets the
+   score by itself. When there are several, never average them: a harmless one
+   never lowers the score. Several elements count together only when the
+   vehicle had to deal with them at the same moment - weaving through a crowd,
+   say - and then that situation is scored as one. An element that its type's
+   "NOT this class" lines exclude never sets the score.
+   These scores are INDEPENDENT of weather, lighting, or road/atmospheric
+   conditions - rain, nighttime, fog, or a wet road do not by themselves raise
+   any score. Score what actually happened in the scene, not how hard the
+   conditions were to drive in.
+   Before each score, give its reason: name the type that decided it and say
+   what that element did, or what the situation was, that earned the score.
+   Use the scale listed for each group:
+{rubric_body}{behavior_hint}
+"""
+
+P_STEP6_SCORED = """{step_no}. Hazard Timing: for each type you named in step 4, split the time its
+   element was in the clip into stretches, and score each stretch from 0 to 4
+   on the scale of step 5 - how much that element made driving harder for the
+   ego-vehicle during that stretch. Start a new stretch wherever the score
+   changes; each stretch lasts at least 1 second, and its length is otherwise
+   up to you. No stretch scores higher than the score its group got in step 5.{own_scale}
+   Read the times from the timestamps of the video, in seconds from its start.
+   If you named no type, give an empty object.
+"""
+
+P_STEP6_UNSCORED = """{step_no}. Hazard Timing: for each type you named in step 4, give when its element
+   was a hazard to the ego-vehicle - the stretch of the clip in which it was
+   in or coming into the vehicle's way, or otherwise made driving harder. Read
+   the times from the timestamps of the video, in seconds from its start, and
+   give one or more [start, end] spans per type. If the element never made
+   driving harder, give the stretch in which it stood out most. If you named
+   no type, give an empty object.
+"""
+
+P_OWN_SCALE_SPAN = (" Score {name} stretches on the {name} scale ({scale}) instead, "
+                    "never higher than the {name} score in step 5.")
+
+P_STEP7 = """{step_no}. Weather: how hard the driving CONDITIONS are, judged
+   independently of the edge-case decision above - an ordinary clip in heavy rain
+   still scores high, and a rare event on a clear day does not.
+"""
+
+# --- 날씨 (weather_block / weather_tags_block) ------------------------------
+P_WEATHER_BLOCK = """   Rate the driving conditions of this scene on an integer scale from
+   {wmin} to {wmax}. Rate each factor on its own, judging ONLY what that
+   factor names and ignoring the others:
+{factors}
+   Give each rating one short sentence saying what you saw that justifies it.
+   Name only the condition you actually saw - do not copy the wording of a
+   level when it does not describe this scene.
+   These ratings describe conditions, not edge-cases: a clear empty road at
+   noon is {wmin} everywhere, and rating it so is the correct answer.
+"""
+
+P_WEATHER_FACTOR = "   {name} ({key}) - judge {only}:\n{scale}"
+
+P_WEATHER_TAGS = """   Last, tag which of rain, snow and fog appear anywhere in the clip, using
+   only these three words: "rain" for rain falling, "snow" for snow falling or
+   snow lying on or beside the road, "fog" for fog or mist that limits how far
+   you can see. Give an empty list when none of them appears.
+"""
+
+# --- JSON 응답 양식 --------------------------------------------------------
+# 칸 이름(키)은 파서가 읽는 이름이라 고치지 않는다. <...> 안의 안내문만 고친다.
+P_ANSWER = """Respond with ONLY a JSON object, no other text:
+{"observation": "{observation_field}",
+ "ego_behavior": "<how the ego-vehicle is behaving and whether it changed>",
+ "unusual_elements": "{elements_field}",
+ "scenario_types": ["<exact scenario type name>", ...],
+{fields}}"""
+
+P_OBSERVATION_FIELD = "<scene description, one or two sentences>"
+
+P_OBSERVATION_FIELD_TIMELINE = ("<the clip in time order, each situation with "
+                                "its rough timestamp>")
+
+P_ELEMENTS_FIELD = "<each unusual element>"
+
+P_GROUP_REASON = ("which {group} type decided the score, and what it did or what "
+                  "the situation was")
+
+P_CLASS_REASON = "what about the {name} decided the score"
+
+P_WEATHER_REASON = "one short sentence for {name}"
+
+# --- 날씨만 추론 (--weather-only) ------------------------------------------
+P_WEATHER_ONLY_TASK = """{intro}
+
+Your job is to rate the DRIVING CONDITIONS of this clip - the light, the
+weather, and the state of the road surface. You are not looking for unusual
+events or rare situations, and nothing in this task depends on whether the
+scene is ordinary: most clips are ordinary, and an ordinary clip in good
+conditions should be rated {wmin} on every axis.
+
+Work through these steps in order:
+1. Condition Description: describe what the scene looks like in terms of
+   lighting, weather and road surface - time of day, how well lit the scene is,
+   whether anything is falling (rain or snow), whether the road is dry, wet,
+   snow-covered or unpaved, and how far you can see through the air. Describe
+   only what you can actually see; if something is not visible, say so rather
+   than guessing.
+2. Weather: rate each factor from what you described in step 1.
+{weather_block}{tags_block}
+Respond with ONLY a JSON object, no other text:
+{"observation": "<what the lighting, weather and road surface look like>",
+{fields}}"""
+
+# --- 기준표 머리 (constrained_tier.group_rubric_blocks) ---------------------
+P_OWN_RUBRIC_NOTE = ("{name} is scored only on this scale, in its own field - it "
+                     "never raises the {group} score above.")
+
+# --- 이어 묻기: 위험 구간 (--time-spans followup) ---------------------------
+P_FOLLOWUP_SCORED = """For each scenario type you named in "scenario_types", split the time its
+element was in the clip into stretches, and score each stretch from 0 to 4 on
+the scale of step 5 - how much that element made driving harder for the
+ego-vehicle during that stretch. Start a new stretch wherever the score
+changes; each stretch lasts at least 1 second, and its length is otherwise up
+to you. No stretch scores higher than the score its group got in step 5.{own_scale} Read
+the times from the timestamps of the video, in seconds from its start.
+
+Respond with ONLY a JSON object, no other text:
+{"time_spans": {"<exact scenario type name>": [[<start seconds>, <end seconds>, <score 0-4>], ...], ...}}"""
+
+P_FOLLOWUP_UNSCORED = """For each scenario type you named in "scenario_types", give when its element
+was a hazard to the ego-vehicle - the stretch of the clip in which it was in or
+coming into the vehicle's way, or otherwise made driving harder. Read the times
+from the timestamps of the video, in seconds from its start, and give one or
+more [start, end] spans per type. If the element never made driving harder,
+give the stretch in which it stood out most.
+
+Respond with ONLY a JSON object, no other text:
+{"time_spans": {"<exact scenario type name>": [[<start seconds>, <end seconds>], ...], ...}}"""
+
+# --- 2차 확인: 놓친 클래스 재질의 (recheck_missed.build_question) -----------
+P_RECHECK = """{intro}
+{facts}
+An earlier look at this clip described it as: "{observation}"
+
+Check ONE scenario type only:
+{entry}
+
+Does this clip contain an element that counts as this type? Decide only by the
+type's description and its "NOT this class" lines - never by whether the
+ego-vehicle reacted to it. If it counts, also score how much it made driving
+harder for the ego-vehicle ({group} - {title}):
+{scale}
+Slowing or stopping is routine (signals, junctions, queues), so treat the
+ego-vehicle's own braking as evidence only when the video shows what caused it.
+
+Respond with ONLY a JSON object, no other text:
+{"reason": "<what you see of this type and what it did>",
+ "present": <true or false>,
+ "score": <integer {present} if present, otherwise 0>}"""
+
+P_RECHECK_FACTS = ("\nHOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle "
+                   "sensors, not a guess):\n{behavior}\n")

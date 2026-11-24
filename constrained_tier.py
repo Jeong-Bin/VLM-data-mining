@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import re
+from prompts import fill, P_OWN_RUBRIC_NOTE   # 기준표 머리의 문장(GUI [프롬프트] 탭에서 고친다)
 
 # 등급 정의. 프롬프트/파서/집계가 모두 이 한 곳을 참조한다.
 #
@@ -535,9 +536,7 @@ def group_rubric_blocks(labels) -> str:
         # 묶음 칸을 끌어올리지 않게만 한다 - 묶음 점수는 어차피 두 칸 중 큰
         # 값이라 묶음 칸이 1 이어도 결과는 같다.
         for c in own_rubric_classes(labels, g):
-            out.append(block(c, c, note=(
-                f"{c} is scored only on this scale, in its own field - it "
-                f"never raises the {g} score above.")))
+            out.append(block(c, c, note=fill(P_OWN_RUBRIC_NOTE, name=c, group=g)))
     return "\n".join(out)
 
 

@@ -42,6 +42,10 @@ from constrained_tier import (TIER_LABELS, tier_score, scale_text,
                               own_rubric_classes, counted_score)
 from prompts import (WEATHER_AXES, WEATHER_MIN, WEATHER_MAX, WEATHER_TAGS,
                      weather_block, weather_tags_block, weather_tags_field)
+# 프롬프트 문장(P_* 템플릿)은 prompts.py 에 있다 - GUI [프롬프트] 탭이 고치는 곳.
+# 이 파일은 어느 조건에서 어느 문장을 어떤 순서로 잇는지만 정한다.
+import prompts as PT
+from prompts import fill
 
 ROOT = Path(__file__).resolve().parent
 CAMERA_DIR = ROOT / "pav_sample" / "camera"
@@ -460,23 +464,12 @@ def clip_intro(n_frames: int, n_views: int, fps: float = CLIP_FPS,
     """
     span = n_frames / max(fps, 1e-6) / max(n_views, 1)
     if as_video:
-        return (f"""You are an autonomous-driving scene analyst. You are shown a
-{span:.0f}-second video from the vehicle's {CAMERA_TEXT} camera, sampled at about
-{fps:g} frame per second. Each frame is tagged with its timestamp, and the LAST
-frame is the most recent moment. Read it as a sequence: what changes over time
-tells you how the scene and the ego-vehicle evolved.""")
-
-    if n_views == 1:
-        what = (f"{n_frames} images from the vehicle's {CAMERA_TEXT} camera, "
-                f"in time order, about {1/fps:.0f} second apart, covering "
-                f"roughly {span:.0f} seconds of driving")
-    else:
-        what = (f"{n_frames} images in time order from {n_views} synchronized "
-                f"camera views, about {1/fps:.0f} second apart per view, "
-                f"covering roughly {span:.0f} seconds of driving")
-    return (f"""You are an autonomous-driving scene analyst. You are shown {what}.
-The LAST image is the most recent moment. Read them as a sequence: what changes
-from one image to the next tells you how the scene and the ego-vehicle evolved.""")
+        return fill(PT.P_INTRO_VIDEO, span=f"{span:.0f}", camera=CAMERA_TEXT,
+                    fps=f"{fps:g}")
+    what = fill(PT.P_INTRO_WHAT_ONE_VIEW if n_views == 1 else PT.P_INTRO_WHAT_VIEWS,
+                n_frames=n_frames, n_views=n_views, camera=CAMERA_TEXT,
+                gap=f"{1/fps:.0f}", span=f"{span:.0f}")
+    return fill(PT.P_INTRO_IMAGES, what=what)
 
 
 def build_nureasoning_prompt(class_menu: str,
@@ -530,14 +523,11 @@ def build_nureasoning_prompt(class_menu: str,
         # (이 분해에 쓴 대조군 C/D 와, 절차만 말하는 v2 헤더 옵션은 쓰지 않아
         # 2026-10-23 에 지웠다.)
         # 3단계에서 영향 여부를 빼서 그 판단은 5단계 점수에서만 한다.
-        behavior_use = ("for the scores in step 5"
+        behavior_use = (PT.P_FACT_USE_SCORED
                         if score_classes and score_groups(labels or [])
-                        else "for nothing else")
-        fact_block += f"""
-HOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle sensors, not a
-guess - use this for step 2 and {behavior_use}):
-{behavior_facts}
-"""
+                        else PT.P_FACT_USE_UNSCORED)
+        fact_block += fill(PT.P_FACT_BLOCK, behavior_use=behavior_use,
+                           behavior_facts=behavior_facts)
 
     # --explain-traj: 프레임에 그려진 초록 선이 무엇인지 한 문장으로 알린다.
     #
@@ -548,9 +538,7 @@ guess - use this for step 2 and {behavior_use}):
     #
     # 그래서 이 문장은 선이 무엇인지만 말하고, 그것으로 무엇을 하라는 말은
     # 하지 않는다. 판단 지시를 넣는 순간 그때의 실패가 재현된다.
-    traj_note = ("\nA green line is drawn on the frames: it marks the "
-                 f"ego-vehicle's own path over the next {_TRAJ_HORIZON_S:g} "
-                 "seconds. It is an overlay, not an object in the scene."
+    traj_note = (fill(PT.P_TRAJ_NOTE, horizon=f"{_TRAJ_HORIZON_S:g}")
                  if explain_traj else "")
 
     # 묶음(Dynamic object / Driving environment)마다 점수 하나. 묶음과 그
@@ -572,11 +560,7 @@ guess - use this for step 2 and {behavior_use}):
     #
     # 그래서 감속을 근거로 "지정" 하지 않고, 원인을 영상에서 확인하라고만
     # 한다. 실제로 위험이 보이는 클립은 여전히 높게 나와야 한다.
-    behavior_hint = (
-        "\n   The measured ego behaviour above says what the vehicle did, not"
-        "\n   why. Slowing or stopping is routine (signals, junctions, queues),"
-        "\n   so treat it as evidence only when the video shows what caused it."
-        if behavior_facts else "")
+    behavior_hint = PT.P_BEHAVIOR_HINT if behavior_facts else ""
 
     # 4단계: 클립에 나온 클래스 이름을 명시적으로 고른다(scenario_types).
     #
@@ -613,39 +597,16 @@ guess - use this for step 2 and {behavior_use}):
     # 20261002_175140: 근거는 1점 문장인데 숫자는 2인 경우 17건 -> 순서를
     # 바꾼 뒤 3건).
     step_no = 4
-    steps45 = f"""{step_no}. Scenario Types: name every scenario type from the list above that
-   matches an element in step 3, copying the names EXACTLY. An element that a
-   type's "NOT this class" lines exclude is not named. If none matches,
-   give an empty list.
-"""
+    steps45 = fill(PT.P_STEP4, step_no=step_no)
     step_no += 1
     if groups:
         _gnames = " and ".join(groups) if len(groups) <= 2 else (
             ", ".join(groups[:-1]) + " and " + groups[-1])
         _who = (f"each group - {_gnames} -" if len(groups) > 1
                 else f"the group {_gnames}")
-        steps45 += f"""{step_no}. Difficulty Scores: give {_who}
-   one score from 0 to 4 for how much the types of that group made driving
-   harder for the ego-vehicle in this clip. A group none of whose types you named in step
-   {step_no - 1} scores 0; a group whose types you named scores at least 1.
-   Score what each element is DOING, never its name alone - the same object is
-   routine or serious depending on what it is doing and where it is.
-   Score the element, or the situation, that made driving hardest. A single
-   element can earn any score, up to 4 - the number of elements never sets the
-   score by itself. When there are several, never average them: a harmless one
-   never lowers the score. Several elements count together only when the
-   vehicle had to deal with them at the same moment - weaving through a crowd,
-   say - and then that situation is scored as one. An element that its type's
-   "NOT this class" lines exclude never sets the score.
-   These scores are INDEPENDENT of weather, lighting, or road/atmospheric
-   conditions - rain, nighttime, fog, or a wet road do not by themselves raise
-   any score. Score what actually happened in the scene, not how hard the
-   conditions were to drive in.
-   Before each score, give its reason: name the type that decided it and say
-   what that element did, or what the situation was, that earned the score.
-   Use the scale listed for each group:
-{rubric_body}{behavior_hint}
-"""
+        steps45 += fill(PT.P_STEP5, step_no=step_no, who=_who,
+                        prev_step=step_no - 1, rubric_body=rubric_body,
+                        behavior_hint=behavior_hint)
         step_no += 1
     # --time-spans: 이름을 댄 종류마다 "언제" 자차에 위험했는지 [시작, 끝] 초를
     # 받는다. 시각화 영상의 재생 바 위에 구간 띠로 그리기 위한 것이다.
@@ -684,24 +645,9 @@ guess - use this for step 2 and {behavior_use}):
     if time_spans and not weather_only:
         if groups:
             own = _own_scale_spans(labels or [])
-            steps45 += f"""{step_no}. Hazard Timing: for each type you named in step 4, split the time its
-   element was in the clip into stretches, and score each stretch from 0 to 4
-   on the scale of step 5 - how much that element made driving harder for the
-   ego-vehicle during that stretch. Start a new stretch wherever the score
-   changes; each stretch lasts at least 1 second, and its length is otherwise
-   up to you. No stretch scores higher than the score its group got in step 5.{own}
-   Read the times from the timestamps of the video, in seconds from its start.
-   If you named no type, give an empty object.
-"""
+            steps45 += fill(PT.P_STEP6_SCORED, step_no=step_no, own_scale=own)
         else:
-            steps45 += f"""{step_no}. Hazard Timing: for each type you named in step 4, give when its element
-   was a hazard to the ego-vehicle - the stretch of the clip in which it was
-   in or coming into the vehicle's way, or otherwise made driving harder. Read
-   the times from the timestamps of the video, in seconds from its start, and
-   give one or more [start, end] spans per type. If the element never made
-   driving harder, give the stretch in which it stood out most. If you named
-   no type, give an empty object.
-"""
+            steps45 += fill(PT.P_STEP6_UNSCORED, step_no=step_no)
         step_no += 1
     # 날씨(--weather)는 점수 다음 단계로 붙는다. 점수와 성격이 다르다:
     # 등급은 "이 클립이 얼마나 위험/희귀한가"(edge-case 여부에 달림)이고,
@@ -715,11 +661,7 @@ guess - use this for step 2 and {behavior_use}):
     # 뒤의 "how hard the driving CONDITIONS are" 가 실제 판단 기준을 말하고
     # 있어 제목만으로 척도가 바뀌지는 않을 것으로 본다.
     if weather:
-        steps45 += (f"{step_no}. Weather: how hard the driving "
-                    f"CONDITIONS are, judged\n   independently of the "
-                    f"edge-case decision above - an ordinary clip in heavy "
-                    f"rain\n   still scores high, and a rare event on a "
-                    f"clear day does not.\n") + weather_block()
+        steps45 += fill(PT.P_STEP7, step_no=step_no) + weather_block()
         if weather_tags:
             steps45 += weather_tags_block()
         step_no += 1
@@ -735,9 +677,8 @@ guess - use this for step 2 and {behavior_use}):
     # 제 칸을 받는다.
     for name, g in (score_fields(labels or []) if groups else []):
         k = group_key(name)
-        why = (f"which {g} type decided the score, and what it did or what "
-               f"the situation was" if name == g else
-               f"what about the {name} decided the score")
+        why = (fill(PT.P_GROUP_REASON, group=g) if name == g else
+               fill(PT.P_CLASS_REASON, name=name))
         tier_fields += (
             f' "{k}_reason": "<{why}>",\n'
             f' "{k}": <integer {scale_text(name)}>,\n')
@@ -751,7 +692,7 @@ guess - use this for step 2 and {behavior_use}):
         for key, name in WEATHER_AXES:
             tier_fields += (
                 f''' "{key}": <integer {WEATHER_MIN}-{WEATHER_MAX}>,\n'''
-                f''' "{key}_reason": "<one short sentence for {name}>",\n''')
+                f''' "{key}_reason": "<{fill(PT.P_WEATHER_REASON, name=name)}>",\n''')
         # --weather-tags: 맨 끝 칸. 앞 칸들을 다 쓴 뒤에 생성되므로 태그 답이
         # 클래스/점수/4축에 끼어들지 않는다(prompts.WEATHER_TAGS 주석).
         if weather_tags:
@@ -780,37 +721,20 @@ guess - use this for step 2 and {behavior_use}):
     # 두던 효과가 사라질 수 있다 - 이 판에서도 성능이 떨어지면 영향 여부를
     # 되살린다(커밋 3722a95 의 문구).
     if timeline:
-        step1 = """1. Scene Description: walk through the clip in time order. A 20-second clip
-   often passes through more than one distinct situation, so describe them
-   one at a time with the rough timestamp of each, rather than blending the
-   whole clip into a single summary - for example "0-6 s: crossing a railroad;
-   8-20 s: a pedestrian steps into the lane between parked cars". Cover the
-   road environment and the visible agents or objects in each. If a stretch
-   has nothing worth noting, say so instead of inventing something.
-   Do not describe lighting or weather."""
-        step3_head = """3. Unusual Elements: go back over every situation you listed in step 1
-   and check each one against the scenario types. An element that appears in
-   only part of the clip counts exactly as much as one that lasts throughout,
-   so a type you named in step 1 must not disappear here. List every unusual
-   element."""
-        observation_field = ("<the clip in time order, each situation with "
-                             "its rough timestamp>")
+        step1, step3_head = PT.P_STEP1_TIMELINE, PT.P_STEP3_TIMELINE
+        observation_field = PT.P_OBSERVATION_FIELD_TIMELINE
     else:
-        step1 = """1. Scene Description: the road environment and the visible agents or objects.
-   Do not describe lighting or weather."""
-        step3_head = """3. Unusual Elements: list every unusual element."""
-        observation_field = "<scene description, one or two sentences>"
+        step1, step3_head = PT.P_STEP1, PT.P_STEP3
+        observation_field = PT.P_OBSERVATION_FIELD
 
     # 노면도 요소로 센다. "unusual element" 를 모델이 물체로만 읽어, 1단계에
     # "unpaved dirt road" 라고 써 놓고 3단계에서 빠뜨렸다(실측
     # 20261002_175140: Unpaved road FN 11건 중 8건이 1단계에 unpaved/dirt 를
     # 적었다). 한 줄로만 둔다 - 3단계 지시가 길어질 때마다 다른 요소를
     # 빠뜨리는 쪽으로 무너졌다(5585 -> 6389자에서 FN 10 -> 35).
-    step3_head += """
-   The road itself counts as an element when its surface is unusual - an
-   unpaved, dirt or gravel road is listed here like any object."""
+    step3_head += PT.P_STEP3_ROAD
 
-    elements_field = "<each unusual element>"
+    elements_field = PT.P_ELEMENTS_FIELD
 
     # ------------------------------------------------------------------
     # --weather-only: 주행 조건(날씨) 4축만 묻는다.
@@ -829,26 +753,10 @@ guess - use this for step 2 and {behavior_use}):
     # 영상에서만 읽히는 값이라 자차 속도가 근거가 될 수 없고, 남겨두면 그 블록이
     # "use this for step 2 and step 3" 처럼 사라진 단계를 가리킨다((3)과 같은 문제).
     if weather_only:
-        return f"""{intro}
-
-Your job is to rate the DRIVING CONDITIONS of this clip - the light, the
-weather, and the state of the road surface. You are not looking for unusual
-events or rare situations, and nothing in this task depends on whether the
-scene is ordinary: most clips are ordinary, and an ordinary clip in good
-conditions should be rated {WEATHER_MIN} on every axis.
-
-Work through these steps in order:
-1. Condition Description: describe what the scene looks like in terms of
-   lighting, weather and road surface - time of day, how well lit the scene is,
-   whether anything is falling (rain or snow), whether the road is dry, wet,
-   snow-covered or unpaved, and how far you can see through the air. Describe
-   only what you can actually see; if something is not visible, say so rather
-   than guessing.
-2. Weather: rate each factor from what you described in step 1.
-{weather_block()}{weather_tags_block() if weather_tags else ""}
-Respond with ONLY a JSON object, no other text:
-{{"observation": "<what the lighting, weather and road surface look like>",
-{tier_fields.rstrip().rstrip(',')}}}"""
+        return fill(PT.P_WEATHER_ONLY_TASK, intro=intro, wmin=WEATHER_MIN,
+                    weather_block=weather_block(),
+                    tags_block=weather_tags_block() if weather_tags else "",
+                    fields=tier_fields.rstrip().rstrip(','))
 
     # 클래스 메뉴 바로 아래의 "무엇을 넣는가" 지시.
     #
@@ -868,45 +776,19 @@ Respond with ONLY a JSON object, no other text:
     # "scored in step 5" 는 점수 단계가 있을 때만 붙인다 - 없는데 붙이면 없는
     # 단계를 가리키거나, 날씨 단계를 점수 단계로 읽게 된다.
     # 3단계에서 영향 여부를 빼면서 "recorded separately in step 3" 도 고쳤다.
-    influence_ref = ("; how much it changed the driving is scored\n"
-                     "separately in step 5" if groups else "")
+    influence_ref = PT.P_INFLUENCE_REF if groups else ""
     # 머리말의 "You are NOT rating how difficult" 는 점수 단계가 있으면 5단계와
     # 정면으로 모순된다. 탐지는 난이도와 무관하게 한다는 뜻만 남긴다.
-    if groups:
-        job_note = ("Whether an element counts never depends on how difficult "
-                    "it made the\ndriving - that is scored separately, after "
-                    "the types are named.")
-    else:
-        job_note = "You are NOT rating how difficult or how valuable the clip is."
+    job_note = PT.P_JOB_NOTE_SCORED if groups else PT.P_JOB_NOTE_UNSCORED
 
-    return f"""{intro}{traj_note}
-{fact_block}
-Your job is to decide whether this clip contains any edge-case element - a rare
-or unusual road situation - and to name which of the types below it matches.
-{job_note}
-
-SCENARIO TYPES:
-{class_menu}
-
-List EVERY type you can actually see. What decides whether an element counts is
-the type's description and its "NOT this class" lines - never whether the
-ego-vehicle reacted to it. An element the ego-vehicle drove past without slowing
-or steering can still count{influence_ref}. If you see no unusual element at all, return
-an empty list.
-
-Work through these steps in order:
-{step1}
-2. Ego Behaviour Summary: the ego-vehicle's speed profile, lateral behaviour,
-   and right-of-way behaviour. State explicitly whether its behaviour is
-   unchanged/typical.
-{step3_head}
-{steps45}
-Respond with ONLY a JSON object, no other text:
-{{"observation": "{observation_field}",
- "ego_behavior": "<how the ego-vehicle is behaving and whether it changed>",
- "unusual_elements": "{elements_field}",
- "scenario_types": ["<exact scenario type name>", ...],
-{tier_fields.rstrip().rstrip(',')}}}"""
+    answer = fill(PT.P_ANSWER, observation_field=observation_field,
+                  elements_field=elements_field,
+                  fields=tier_fields.rstrip().rstrip(','))
+    steps = f"{step1}\n{PT.P_STEP2}\n{step3_head}\n{steps45}"
+    return fill(PT.P_TASK, intro=intro, traj_note=traj_note,
+                fact_block=fact_block, job_note=job_note,
+                class_menu=class_menu, influence_ref=influence_ref,
+                steps=steps, answer=answer)
 
 
 def _flatten_field(v) -> str:
@@ -1328,8 +1210,7 @@ def _own_scale_spans(labels) -> str:
     Dynamic object 만 다루는 실행의 프롬프트는 바뀌지 않는다.
     """
     return "".join(
-        f" Score {c} stretches on the {c} scale ({scale_text(c)}) instead, "
-        f"never higher than the {c} score in step 5."
+        fill(PT.P_OWN_SCALE_SPAN, name=c, scale=scale_text(c))
         for g in score_groups(labels) for c in own_rubric_classes(labels, g))
 
 
@@ -1342,26 +1223,8 @@ def followup_time_spans_question(scored: bool, labels=None) -> str:
     가리킨다. 점수 단계(5단계)를 끈 실행에는 기준표가 없으므로 구간만 묻는다.
     """
     if scored:
-        return """For each scenario type you named in "scenario_types", split the time its
-element was in the clip into stretches, and score each stretch from 0 to 4 on
-the scale of step 5 - how much that element made driving harder for the
-ego-vehicle during that stretch. Start a new stretch wherever the score
-changes; each stretch lasts at least 1 second, and its length is otherwise up
-to you. No stretch scores higher than the score its group got in step 5.""" + \
-            _own_scale_spans(labels or []) + """ Read
-the times from the timestamps of the video, in seconds from its start.
-
-Respond with ONLY a JSON object, no other text:
-{"time_spans": {"<exact scenario type name>": [[<start seconds>, <end seconds>, <score 0-4>], ...], ...}}"""
-    return """For each scenario type you named in "scenario_types", give when its element
-was a hazard to the ego-vehicle - the stretch of the clip in which it was in or
-coming into the vehicle's way, or otherwise made driving harder. Read the times
-from the timestamps of the video, in seconds from its start, and give one or
-more [start, end] spans per type. If the element never made driving harder,
-give the stretch in which it stood out most.
-
-Respond with ONLY a JSON object, no other text:
-{"time_spans": {"<exact scenario type name>": [[<start seconds>, <end seconds>], ...], ...}}"""
+        return fill(PT.P_FOLLOWUP_SCORED, own_scale=_own_scale_spans(labels or []))
+    return PT.P_FOLLOWUP_UNSCORED
 
 
 def parse_time_spans_answer(text: str, labels: list, named: set) -> tuple[dict, dict, dict]:
