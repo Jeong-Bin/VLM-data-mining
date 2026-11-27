@@ -389,6 +389,7 @@ body.nl-resizing video{pointer-events:none}
 .nl-autoinfo ul{margin:2px 0 0;padding-left:16px}
 .asg{font-size:10px;color:var(--muted);margin-left:4px}
 .asg.me{color:var(--accent)}
+.egot{font-size:10px;color:var(--ok);margin-left:4px}
 .nl-bar{height:6px;background:var(--panel2);border-radius:3px;overflow:hidden;min-width:60px}
 .nl-bar>i{display:block;height:100%;background:var(--ok)}
 .nl-asg-form{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin:6px 0}
@@ -1019,6 +1020,7 @@ button.primary kbd{color:#000}
         <div class="row">
           <label>uuid 검색<input type="text" id="nl-q" size="16" placeholder="일부만 입력"></label>
           <label>청크<input type="number" id="nl-chunk" min="0" style="width:76px"></label>
+          <label class="chk hide" id="nl-ego-wrap" title="egomotion(자차 속도/가속도/조향) 라벨이 있는 클립만 목록과 [다음]/[이전] 이동에 나옵니다. --use-egomotion 추론에서 자차 행동 문장이 들어가는 클립입니다."><input type="checkbox" id="nl-ego"> egomotion 있는 클립만</label>
           <button id="nl-reload">조회</button>
         </div>
         <div class="scroll nl-scroll"><table>

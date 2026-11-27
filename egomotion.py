@@ -38,6 +38,19 @@ LABELS_DIR = ROOT / "pav_sample" / "labels"
 CAMERA_DIR = ROOT / "pav_sample" / "camera"
 REF_VIEW = "camera_front_wide_120fov"
 
+
+def _nas_root() -> Path:
+    from clip_source import NAS_CAMERA_DIR
+    return Path(NAS_CAMERA_DIR).parent
+
+
+# 라벨을 찾는 곳. 앞쪽이 우선이다. NAS 의 labels/ 는 HuggingFace 원본과 같은
+# 배치(labels/<kind>/<kind>.chunk_NNNN.zip 또는 풀린 parquet)이고, 서버 108 의
+# pav_sample/labels/egomotion 을 2026-11-27 에 그대로 복제해 둔 것이다(2100클립:
+# 청크 0-19 전체 + 흩어진 ~100클립). pav_sample 이 없는 서버에서도 NAS 만으로
+# 동작하고, NAS 가 안 보이는 서버에서는 로컬 사본으로 돌아간다.
+LABELS_DIRS = (_nas_root() / "labels", LABELS_DIR)
+
 # 정지 판정 임계값 (m/s). 0.5 m/s = 1.8 km/h - 센서 노이즈보다 크고
 # "기어가는(creeping)" 상태보다는 작게 잡는다.
 STOP_SPEED = 0.5
@@ -55,24 +68,29 @@ def _zip_index(kind: str) -> dict[str, tuple[str, str]]:
     """kind='egomotion' | 'obstacle.offline' 의 uuid -> (zip, member) 매핑.
 
     라벨이 zip 이 아니라 이미 풀린 parquet 로 존재하면 (parquet 경로, "") 로 둔다.
+    LABELS_DIRS 를 앞에서부터 보고, 같은 uuid 는 먼저 찾은 곳을 쓴다.
     """
-    d = LABELS_DIR / kind
     idx: dict[str, tuple[str, str]] = {}
-    if not d.exists():
-        return idx
-
-    # 이미 풀려 있는 parquet 우선
-    for p in d.glob(f"*.{kind}.parquet"):
-        idx[p.name.split(".")[0]] = (str(p), "")
-
-    for zp in sorted(d.glob(f"{kind}.chunk_*.zip")):
+    for base in LABELS_DIRS:
+        d = base / kind
         try:
-            with zipfile.ZipFile(zp) as z:
-                for name in z.namelist():
-                    uuid = name.split(".")[0]
-                    idx.setdefault(uuid, (str(zp), name))
-        except zipfile.BadZipFile:
+            if not d.is_dir():
+                continue
+        except OSError:          # NAS 가 끊겨 있으면 stat 자체가 실패할 수 있다
             continue
+
+        # 이미 풀려 있는 parquet 우선
+        for p in d.glob(f"*.{kind}.parquet"):
+            idx.setdefault(p.name.split(".")[0], (str(p), ""))
+
+        for zp in sorted(d.glob(f"{kind}.chunk_*.zip")):
+            try:
+                with zipfile.ZipFile(zp) as z:
+                    for name in z.namelist():
+                        uuid = name.split(".")[0]
+                        idx.setdefault(uuid, (str(zp), name))
+            except (zipfile.BadZipFile, OSError):
+                continue
     return idx
 
 
@@ -90,13 +108,50 @@ def _read_label(kind: str, uuid: str) -> pd.DataFrame | None:
 # ---------------------------------------------------------------------------
 # 프레임 시점 -> 타임스탬프
 # ---------------------------------------------------------------------------
+_NAS_CAMERA = None      # clip_source.ZipSource - 처음 필요할 때 만든다
+
+
+def set_camera_source(src) -> None:
+    """타임스탬프를 읽을 NAS 카메라 소스(ZipSource). 추론이 이미 만든 것을 넘긴다.
+
+    안 넘기면 처음 필요할 때 NAS 기본 카메라 폴더로 하나 만든다.
+    """
+    global _NAS_CAMERA
+    if getattr(src, "kind", None) == "zip":
+        _NAS_CAMERA = src
+
+
+def _nas_timestamps(uuid: str, view: str) -> pd.DataFrame | None:
+    """NAS 카메라 청크 zip 안의 <uuid>.<view>.timestamps.parquet (mp4 와 같은 zip)."""
+    global _NAS_CAMERA
+    try:
+        if _NAS_CAMERA is None:
+            from clip_source import NAS_CAMERA_DIR, ZipSource
+            if not Path(NAS_CAMERA_DIR).is_dir():
+                return None
+            _NAS_CAMERA = ZipSource(Path(NAS_CAMERA_DIR))
+        # 전체 인덱스를 새로 만들지 않는다 - 캐시가 있으면 그걸, 없으면 찾을 때까지만 훑는다.
+        if not _NAS_CAMERA.locate_uuid(view, uuid):
+            return None
+        zp, mp4 = _NAS_CAMERA.index[f"{view}/{uuid}"]
+        member = mp4[: -len(".mp4")] + ".timestamps.parquet"
+        with zipfile.ZipFile(zp) as z:
+            return pd.read_parquet(io.BytesIO(z.read(member)))
+    except (KeyError, OSError, zipfile.BadZipFile, ImportError):
+        return None
+
+
 @lru_cache(maxsize=4096)
 def frame_timestamps(uuid: str, view: str = REF_VIEW) -> np.ndarray | None:
-    """frame_index -> timestamp(us) 배열. 없으면 None."""
+    """frame_index -> timestamp(us) 배열. 없으면 None.
+
+    pav_sample 에 풀린 파일이 있으면 그것(빠름), 없으면 NAS 카메라 zip 에서 읽는다.
+    두 곳의 영상은 같은 파일이다(md5 대조, 2026-11-27).
+    """
     p = CAMERA_DIR / view / f"{uuid}.{view}.timestamps.parquet"
-    if not p.exists():
+    df = pd.read_parquet(p) if p.exists() else _nas_timestamps(uuid, view)
+    if df is None:
         return None
-    df = pd.read_parquet(p)
     col = "timestamp" if "timestamp" in df.columns else df.columns[0]
     return df[col].to_numpy()
 

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "labeled_by": "admin",
-    "date": "2026-11-19",
+    "date": "2026-11-27",
     "source_run": "",
     "guide": "",
     "dataset": "/volume1/OPEN_DATASET/NVIDIA_DATASET/20260901",
@@ -3480,6 +3480,7 @@
       },
       "classes": {
         "Animal": 2,
+        "Pedestrian on Road": 1,
         "Cyclist on Road": 2
       },
       "Dynamic object": 2,
@@ -3712,10 +3713,10 @@
         "name": "admin"
       },
       "classes": {
-        "Pedestrian on Road": 3,
+        "Pedestrian on Road": 2,
         "Road Construction": 3
       },
-      "Dynamic object": 3,
+      "Dynamic object": 2,
       "Driving environment": 3,
       "rain_snow_fog": [],
       "weather": {
@@ -5353,13 +5354,13 @@
       "Dynamic object": 0,
       "Driving environment": 0,
       "rain_snow_fog": [
-        "rain"
+        "snow"
       ],
       "weather": {
         "illumination": 3,
         "precipitation": 3,
         "road_surface": 2,
-        "atmospheric_obscurants": 0
+        "atmospheric_obscurants": 1
       },
       "note": ""
     },

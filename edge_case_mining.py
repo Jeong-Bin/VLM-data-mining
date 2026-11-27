@@ -273,6 +273,10 @@ def set_clip_source(spec):
     from clip_source import dataset_profile, make_source
     CLIP_SOURCE = make_source(spec, root=ROOT)
     DATASET = dataset_profile(spec)
+    if getattr(CLIP_SOURCE, "kind", None) == "zip":
+        # egomotion 이 카메라 타임스탬프를 같은 NAS zip 에서 읽게 인덱스를 나눠 쓴다.
+        import egomotion
+        egomotion.set_camera_source(CLIP_SOURCE)
     if DATASET:
         # 다른 데이터셋의 카메라는 NVIDIA 의 전방 3뷰와 이름도 대수도 다르다.
         if DATASET["view"] != FRONT_VIEWS[0]:

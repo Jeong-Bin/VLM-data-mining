@@ -623,6 +623,10 @@ class Dataset:
         self.index_state = "idle"          # idle | building | ready | error
         self.index_error = ""
         self._index_lock = threading.Lock()
+        # egomotion 라벨이 있는 클립. 목록/[다음] 의 "egomotion 있는 클립만" 필터가 쓴다.
+        self.ego: frozenset = frozenset()
+        self._ego_sig = None
+        self._ego_checked = 0.0
         self._load_history()
         self._load_assign()
         self._load_auto()
@@ -671,9 +675,70 @@ class Dataset:
                 self.pos = {u: i for i, u in enumerate(order)}
                 self.index_state = "ready"
             print(f"[nas_label] {self.id}: 클립 {len(order):,}개", flush=True)
+            self.refresh_ego(force=True)
+            if self.ego:
+                print(f"[nas_label] {self.id}: egomotion 있는 클립 "
+                      f"{sum(u in self.pos for u in self.ego):,}개", flush=True)
         except Exception as e:                       # noqa: BLE001
             self.index_state, self.index_error = "error", f"{type(e).__name__}: {e}"
             print(f"[nas_label] {self.id}: 인덱스 실패 - {self.index_error}", flush=True)
+
+    # --- egomotion 유무 ---
+    def _ego_dirs(self) -> list[Path]:
+        """egomotion 라벨을 찾는 곳 - 추론(egomotion.py)이 읽는 곳과 같게 둔다.
+
+        데이터셋 폴더의 labels/egomotion (NAS 원본, 로컬이면 pav_sample/labels),
+        그리고 NVIDIA NAS 데이터셋이면 이 서버의 pav_sample/labels/egomotion 도 본다.
+        NavSim 처럼 2Hz 시계열(ego_file)을 쓰는 데이터셋은 이 필터를 쓰지 않는다.
+        """
+        dirs = [self.local / "labels" / "egomotion"]
+        try:
+            from clip_source import NAS_CAMERA_DIR
+            if self.kind == "nas" and self.camera_dir.resolve() == Path(NAS_CAMERA_DIR).resolve():
+                dirs.append(ROOT / "pav_sample" / "labels" / "egomotion")
+        except (ImportError, OSError):
+            pass
+        return dirs
+
+    def refresh_ego(self, force: bool = False):
+        """egomotion 목록을 다시 읽는다. 폴더가 바뀌었을 때만(최대 1분에 한 번 확인).
+
+        파일 이름만 본다(<uuid>.egomotion.parquet, egomotion.chunk_NNNN.zip 의 목록).
+        나중에 NAS 에 청크를 더 넣어도 서버를 다시 띄우지 않고 반영된다.
+        """
+        now = time.time()
+        if not force and now - self._ego_checked < 60:
+            return
+        self._ego_checked = now
+        import zipfile
+        sig, found = [], []
+        for d in self._ego_dirs():
+            try:
+                if not d.is_dir():
+                    continue
+                st = d.stat()
+                sig.append((str(d), st.st_mtime))
+                found.append(d)
+            except OSError:
+                continue
+        if not force and sig == self._ego_sig:
+            return
+        ego = set()
+        for d in found:
+            try:
+                for p in d.iterdir():
+                    n = p.name
+                    if n.endswith(".egomotion.parquet"):
+                        ego.add(n.split(".")[0])
+                    elif n.startswith("egomotion.chunk_") and n.endswith(".zip"):
+                        try:
+                            with zipfile.ZipFile(p) as z:
+                                ego.update(m.split(".")[0] for m in z.namelist())
+                        except (zipfile.BadZipFile, OSError):
+                            pass
+            except OSError:
+                continue
+        self.ego, self._ego_sig = frozenset(ego), sig
 
     def require_index(self):
         if self.index_state != "ready":
@@ -1179,7 +1244,7 @@ class Dataset:
         a = self.audit.get(u, {})
         r = {"uuid": u, "chunk": self.chunk.get(u), "labeled": lab is not None,
              "rev": a.get("rev", 0), "claimed_by": claims.get(u),
-             "assignee": self.assignee(u)}
+             "assignee": self.assignee(u), "ego": u in self.ego}
         if u in self.auto:
             # 오토라벨을 보낸 실행. 사람이 검수해 라벨이 생긴 뒤에도 남긴다 - 목록이
             # "오토라벨 + 라벨 완료"로 어디서 온 라벨인지 보여 준다(미검수는 labeled=False).
@@ -1199,7 +1264,9 @@ class Dataset:
             for x in self.audit[u].get("users", []):
                 by[x] = by.get(x, 0) + 1
         at, ad = self._mine(user)
-        return {"total": total, "labeled": labeled, "unlabeled": total - labeled,
+        ego = [u for u in self.ego if u in self.pos]
+        return {"ego": len(ego), "ego_labeled": sum(1 for u in ego if u in self.labels),
+                "total": total, "labeled": labeled, "unlabeled": total - labeled,
                 "claimed": len(claims),
                 "mine": by.get(user, 0), "labelers": by,
                 "auto_pending": self.auto_pending(),
@@ -1207,6 +1274,7 @@ class Dataset:
 
     def list(self, q: dict, user: str) -> dict:
         self.require_index()
+        self.refresh_ego()
         claims = self.active_claims()
         status = q.get("status", "all")
         needle = (q.get("q") or "").strip().lower()
@@ -1229,6 +1297,8 @@ class Dataset:
             if who:
                 want = None if who == "@none" else (user if who == "@me" else who)
                 cand = [u for u in cand if self.assign.get(self.chunk.get(u, -2)) == want]
+            if q.get("ego") == "1":
+                cand = [u for u in cand if u in self.ego]
             if needle:
                 cand = [u for u in cand if needle in u]
             if q.get("chunk", "") != "":
@@ -1259,11 +1329,12 @@ class Dataset:
 
     def next_clip(self, after: str | None, user: str, step: int = 1,
                   only_unlabeled: bool = True, scope: str = "any",
-                  kind: str = "") -> str | None:
+                  kind: str = "", ego_only: bool = False) -> str | None:
         """after 다음(이전)의 미라벨 클립. 남이 작업 중인 클립은 건너뛴다.
 
         scope: mine = 내게 할당된 청크만, free = 내 것 + 미할당 청크(남의 할당은
-        건너뜀), any = 전부.
+        건너뜀), any = 전부. ego_only 면 egomotion 라벨이 있는 클립만 고른다
+        (only_unlabeled 가 아니어도 - 이전/다음 이동도 그 클립들 사이에서만).
         """
         self.require_index()
         claims = self.active_claims()
@@ -1272,11 +1343,17 @@ class Dataset:
             seq = [u for c in cs for u in self.chunk_clips.get(c, [])]
         else:
             seq = self.order
+        if ego_only:
+            self.refresh_ego()
+            # 30만 클립을 다 돌지 않게 미리 좁힌다. 순서(order)는 그대로다.
+            ego = self.ego
+            seq = [u for u in seq if u in ego]
         n = len(seq)
         if not n:
             return None
-        if scope == "mine":
-            # 목록 순서(order)상 after 다음에 오는 내 클립부터.
+        if seq is not self.order:
+            # 좁힌 목록: order 상 after 다음에 오는 것부터. after 가 목록 밖
+            # (예: egomotion 없는 클립을 보던 중)이어도 그 자리의 다음/이전이 된다.
             p = self.pos.get(after, -1)
             ps = [self.pos[u] for u in seq]
             i = (bisect.bisect_right(ps, p) - 1) if step > 0 else bisect.bisect_left(ps, p)
@@ -1533,7 +1610,8 @@ class LabelingService:
                 scope = q.get("scope") if q.get("scope") in ("mine", "free") else "any"
                 u = ds.next_clip(q.get("after") or None, uid, -1 if q.get("dir") == "prev" else 1,
                                  q.get("any") != "1", scope,
-                                 "auto" if q.get("kind") == "auto" else "")
+                                 "auto" if q.get("kind") == "auto" else "",
+                                 ego_only=q.get("ego") == "1")
                 return h._json({"uuid": u, "idx": ds.pos.get(u) if u else None})
             if ep == "assignments":
                 ds = self._ds(q)

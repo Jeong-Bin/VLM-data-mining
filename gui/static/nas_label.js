@@ -136,8 +136,27 @@ function listQuery() {
     ds: NL.ds, status: $('#nl-status').value, sort: $('#nl-sort').value,
     q: $('#nl-q').value.trim(), chunk: $('#nl-chunk').value.trim(),
     labeler: $('#nl-labeler').value || '', assignee: $('#nl-assignee').value || '',
+    ego: egoOnly() ? '1' : '',
     offset: NL.offset, limit: NL.limit,
   }).toString();
+}
+/* egomotion 필터. egomotion 라벨이 있는 데이터셋(NVIDIA)에서만 보인다 - 없는
+   데이터셋에서 켜 두면 목록이 비므로 그때는 꺼진 것으로 본다. 선택은 브라우저에 남긴다. */
+const LS_EGO = 'edgegui.nl.ego';
+const egoOnly = () => !$('#nl-ego-wrap').classList.contains('hide') && $('#nl-ego').checked;
+$('#nl-ego').checked = lsGet(LS_EGO) === '1';
+$('#nl-ego').onchange = ev => {
+  lsSet(LS_EGO, ev.target.checked ? '1' : '0');
+  NL.offset = 0; loadList(); syncNextWord();
+};
+function syncEgo(c) {
+  const wrap = $('#nl-ego-wrap'), had = !wrap.classList.contains('hide');
+  const has = !!(c && c.ego);
+  wrap.classList.toggle('hide', !has);
+  if (has) wrap.lastChild.textContent = ` egomotion 있는 클립만 (${Number(c.ego).toLocaleString()})`;
+  // 체크된 필터가 보이게/안 보이게 바뀌면(데이터셋 전환) 목록을 그 조건으로 다시 받는다.
+  if (has !== had && $('#nl-ego').checked) { NL.offset = 0; loadList(); }
+  syncNextWord();
 }
 let listRetry = null;
 async function loadList() {
@@ -158,6 +177,7 @@ async function loadList() {
   NL.seq = Math.max(NL.seq, j.seq);
   renderCounts(j.counts);
   renderRows();
+  syncEgo(j.counts);
 }
 ['#nl-status', '#nl-sort', '#nl-labeler', '#nl-assignee'].forEach(s =>
   $(s).onchange = () => { NL.offset = 0; loadList(); });
@@ -184,6 +204,8 @@ function renderCounts(c) {
     <div><b style="color:var(--ok)">${n(c.labeled)}</b><span>라벨 완료 (${pctv}%)</span></div>
     <div><b style="color:var(--warn)">${n(c.claimed)}</b><span>작업 중</span></div>
     <div><b>${n(c.mine)}</b><span>내가 라벨한</span></div>
+    ${c.ego ? `<div title="egomotion 라벨이 있는 클립 / 그중 라벨 완료"><b style="color:var(--ok)">${n(c.ego_labeled)}
+      <span style="font-size:12px;color:var(--muted)">/ ${n(c.ego)}</span></b><span>egomotion 있음 라벨</span></div>` : ''}
     ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것. GT(labels.json)에는 들어가지 않습니다."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨 미검수</span></div>` : ''}
     ${c.assigned ? `<div title="나에게 할당된 청크의 클립"><b style="color:var(--accent)">${n(c.assigned_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.assigned)}</span></b><span>내 할당 완료</span></div>` : ''}`;
@@ -211,7 +233,8 @@ function badge(r) {
   if (c) s += ` <span class="st wk" title="${esc(c)} 님이 보고 있습니다">✎ ${esc(c)}</span>`;
   return s;
 }
-const rowsSig = () => JSON.stringify(NL.rows.map(r => [r.uuid, r.rev, r.claimed_by, r.assignee, r.auto]));
+const rowsSig = () => JSON.stringify(NL.rows.map(r => [r.uuid, r.rev, r.claimed_by, r.assignee, r.auto, r.ego]));
+const egoTag = r => r.ego ? '<span class="egot" title="egomotion 라벨 있음">ego</span>' : '';
 function asgTag(a) {
   if (!a) return '';
   const me = NL.me && a === NL.me.user;
@@ -223,7 +246,7 @@ function renderRows() {
   $('#nl-rows').innerHTML = NL.rows.length ? NL.rows.map(r => `
     <tr data-u="${esc(r.uuid)}" class="${r.uuid === cur ? 'cur' : ''}">
       <td class="num muted">${(r.idx + 1).toLocaleString()}</td>
-      <td class="mono" title="${esc(r.uuid)} · chunk ${r.chunk}${r.assignee ? ' · 할당 ' + esc(r.assignee) : ''}">${esc(r.uuid.slice(0, 8))}…${asgTag(r.assignee)}</td>
+      <td class="mono" title="${esc(r.uuid)} · chunk ${r.chunk}${r.assignee ? ' · 할당 ' + esc(r.assignee) : ''}">${esc(r.uuid.slice(0, 8))}…${asgTag(r.assignee)}${egoTag(r)}</td>
       <td>${badge(r)}</td>
       <td title="${r.labeled ? '최초 ' + esc(r.created_by) + ' ' + fmtTs(r.created_at, 1) : ''}">${r.labeled
         ? `${esc(r.updated_by)} <span class="muted">${fmtTs(r.updated_at)}${r.rev > 1 ? ` · r${r.rev}` : ''}</span>` : ''}</td>
@@ -319,7 +342,9 @@ function renderHead() {
     <button class="pill" id="nl-copy" title="uuid 복사">복사</button>
     ${badge({ labeled: r.labeled, auto: r.auto })}
     <span class="muted">#${(c.idx + 1).toLocaleString()} · chunk ${r.chunk}
-      · ${r.assignee ? '할당 ' + esc(r.assignee) : '미할당'}</span>
+      · ${r.assignee ? '할당 ' + esc(r.assignee) : '미할당'}
+      ${$('#nl-ego-wrap').classList.contains('hide') ? '' : r.ego ? '· <span style="color:var(--ok)">egomotion 있음</span>'
+        : '· <span style="color:var(--warn)">egomotion 없음</span>'}</span>
     <div class="nl-sub2" style="flex-basis:100%;margin:0">${info}</div>
     ${other ? `<div class="nl-warn" style="flex-basis:100%">✎ ${esc(other)} 님이 이 클립을 보고 있습니다.
       함께 저장하면 나중에 저장한 쪽이 충돌 경고를 받습니다.</div>` : ''}
@@ -344,8 +369,13 @@ async function goNext(o = {}) {
   if (scope) q.set('scope', scope);
   const auto = !o.any && reviewMode();
   if (auto) q.set('kind', 'auto');
+  const ego = egoOnly();
+  if (ego) q.set('ego', '1');
   try {
     const j = await nlapi('next?' + q);
+    if (!j.uuid && ego) return toast(o.any ? 'egomotion 있는 클립이 없습니다.'
+      : `egomotion 있는 클립 중 남은 ${nextWord()} 클립이 없습니다${scope === 'mine' ? ' (내 할당 청크)' : ''}.`
+        + ' 필터를 끄면 나머지 클립으로 갑니다.', 5000);
     if (!j.uuid) return toast(auto
       ? (scope === 'mine' ? '내 할당 청크에 남은 미검수 오토라벨이 없습니다.'
         : '남은 미검수 오토라벨이 없습니다 (다른 라벨러에게 할당된 클립은 제외)')
@@ -1068,7 +1098,7 @@ const nextWord = () => reviewMode() ? '미검수' : '미라벨';
 function syncNextWord() {
   $$('.nl-nextw').forEach(e => { e.textContent = nextWord(); });
   const b = $('#nl-nextu');
-  if (b) b.textContent = `다음 ${nextWord()}${NL.myTotal ? '(내 할당)' : ''} ▶▶`;
+  if (b) b.textContent = `다음 ${nextWord()}${NL.myTotal ? '(내 할당)' : ''}${egoOnly() ? '(ego)' : ''} ▶▶`;
   const b0 = $('#nl-next0');
   if (b0) b0.textContent = `다음 ${nextWord()} 클립 열기`;
 }
