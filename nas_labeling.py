@@ -3,7 +3,7 @@
 
 NAS 데이터셋의 클립을 하나씩 보며 사람이 직접 라벨을 매기는 기능이다.
 여러 라벨러가 동시에 쓰므로 계정(로그인), 작업 중 표시, 수정 충돌 검사,
-수정 이력을 같이 둔다.
+수정 이력을 같이 둔다. gui_server 와 같은 이유로 표준 라이브러리만 쓴다.
 
 저장 구조 (nas_labels/):
   users.json                  계정. 비밀번호는 PBKDF2 해시만 둔다. git 제외.
@@ -15,6 +15,15 @@ NAS 데이터셋의 클립을 하나씩 보며 사람이 직접 라벨을 매기
                               {"id", "name"} 로 붙인다(이름은 users.json 기준).
   <dataset_id>/assignments.jsonl  청크 분배 기록 - 정본(append-only)
   <dataset_id>/assignments.json   라벨러별 현재 할당 청크(보기용 결과물)
+  <dataset_id>/auto_history.jsonl 오토라벨(VLM 추론 결과를 라벨 양식으로 바꾼 것)
+                              기록 - append-only. labels.json 에는 들어가지 않는다:
+                              사람이 검수해 저장해야 라벨(GT)이 된다.
+
+오토라벨 -> 검수: [NAS 추론 결과]에서 실행 하나를 오토라벨로 보내면, 사람 라벨이
+없는 클립마다 모델 답이 "미검수" 오토라벨로 쌓인다. [NAS 라벨링]에서 그 클립을
+열면 양식이 모델 값으로 채워져 있고, 사람이 고치거나 그대로 저장하면 그 사람의
+라벨이 된다(이력에 from_auto: 실행 이름과 모델 값에서 바꾼 칸). 미검수 오토라벨은
+채점 GT 나 [NAS 추론]의 "라벨링 완료" 범위에 섞이지 않는다.
 
 여러 라벨러가 써도 파일은 데이터셋당 한 벌이다. 라벨러는 각자 PC 의
 브라우저로 이 서버(gui_server.py --host 0.0.0.0)에 접속할 뿐이고, 쓰는 것은
@@ -31,6 +40,12 @@ PC 에 별도 파일이 생기므로 그렇게 쓰지 않는다.
   라벨 파일은 이력을 다시 읽어 만든 결과물로 둔다. 서버를 띄울 때 이력으로
   라벨을 재구성해서 labels.json 과 다르면 labels.json 을 백업한 뒤 고쳐 쓴다
   (손으로 labels.json 을 고쳐도 반영되지 않는다 - 고칠 것은 GUI 로 고친다).
+
+[로컬 라벨링] 탭: 이 서버의 pav_sample 클립을 같은 화면으로 라벨링한다. 라벨 파일
+test_label_*.json 하나가 데이터셋 하나(id "local.<파일 이름>")이고, 그 파일을 직접
+고친다(파일이 정본 - 손으로 고쳐도 다음 폴링 때 반영된다). GUI 로 고친 기록만
+nas_labels/local_pav_sample/<파일 이름>/history.jsonl 에 따로 남겨 수정 이력과
+충돌 검사(rev)에 쓴다. 저장 직전 원본은 <파일>.bak 으로 한 벌 남긴다.
 
 계정 관리(CLI, 첫 관리자 계정은 이걸로 만든다):
   python3 nas_labeling.py useradd <id> [--name 표시이름] [--admin]
@@ -63,6 +78,8 @@ ROOT = Path(__file__).resolve().parent
 DATASETS_JSON = Path(os.environ.get("NAS_DATASETS_JSON") or ROOT / "nas_datasets.json")
 # 저장 위치. 테스트 때는 환경변수로 다른 곳을 가리켜 실제 라벨을 건드리지 않는다.
 STORE = Path(os.environ.get("NAS_LABEL_STORE") or ROOT / "nas_labels")
+# [로컬 라벨링]이 고치는 test_label_*.json 이 있는 곳. 테스트 때는 사본 폴더를 가리킨다.
+LOCAL_LABEL_DIR = Path(os.environ.get("NAS_LOCAL_LABEL_DIR") or ROOT)
 
 LOCAL_ADDRS = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 COOKIE = "nl_session"
@@ -165,11 +182,19 @@ class Auth:
         store.mkdir(parents=True, exist_ok=True)
 
     # --- 계정 ---
+    # 삭제한 계정도 users.json 에 남긴다("deleted": 삭제 시각). 비밀번호 해시는
+    # 지워 로그인은 못 하게 하고, 표시 이름은 남겨 그 계정이 저장한 라벨의
+    # labeler {"id", "name"} 가 그대로 이어지게 한다. 같은 아이디를 다른 사람이
+    # 다시 쓰면 이력에서 두 사람의 라벨이 섞이므로 재사용도 막는다.
     def users(self) -> dict:
+        """삭제한 계정까지 모두. 이름 조회용 - 목록/권한 판단에는 active_users."""
         try:
             return json.loads(self.users_path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+
+    def active_users(self) -> dict:
+        return {k: v for k, v in self.users().items() if not v.get("deleted")}
 
     def _save_users(self, users: dict):
         _atomic_write(self.users_path, json.dumps(users, ensure_ascii=False, indent=2))
@@ -188,6 +213,8 @@ class Auth:
             raise ValueError("비밀번호는 4자 이상이어야 합니다")
         with self.lock:
             users = self.users()
+            if (users.get(uid) or {}).get("deleted"):
+                raise ValueError(f"삭제된 계정의 아이디라 다시 쓸 수 없습니다: {uid}")
             if create and uid in users:
                 raise ValueError(f"이미 있는 아이디: {uid}")
             if not create and uid not in users:
@@ -204,18 +231,55 @@ class Auth:
             users[uid] = u
             self._save_users(users)
 
-    def del_user(self, uid: str):
+    def del_user(self, uid: str, by: str | None = None):
+        """계정 삭제 = 로그인 불가 + 목록에서 숨김. 이름과 라벨 이력은 남긴다."""
+        if by and uid == by:
+            raise ValueError("자기 계정은 삭제할 수 없습니다")
         with self.lock:
             users = self.users()
-            if uid not in users:
+            u = users.get(uid)
+            if not u or u.get("deleted"):
                 raise ValueError(f"없는 아이디: {uid}")
-            del users[uid]
+            if u.get("admin") and not any(
+                    v.get("admin") and not v.get("deleted")
+                    for k, v in users.items() if k != uid):
+                raise ValueError("마지막 관리자는 삭제할 수 없습니다")
+            for k in ("salt", "hash", "iter"):
+                u.pop(k, None)
+            u.update(admin=False, deleted=now_iso(), deleted_by=by or "")
+            self._save_users(users)
+
+    def set_name(self, uid: str, name: str):
+        name = (name or "").strip()
+        if not name:
+            raise ValueError("이름을 입력하세요")
+        if len(name) > NAME_MAX:
+            raise ValueError(f"이름은 {NAME_MAX}자 이내로 입력하세요")
+        with self.lock:
+            users = self.users()
+            u = users.get(uid)
+            if not u or u.get("deleted"):
+                raise ValueError(f"없는 아이디: {uid}")
+            u["name"] = name
+            self._save_users(users)
+
+    def set_admin(self, uid: str, admin: bool):
+        with self.lock:
+            users = self.users()
+            u = users.get(uid)
+            if not u or u.get("deleted"):
+                raise ValueError(f"없는 아이디: {uid}")
+            if u.get("admin") and not admin and not any(
+                    v.get("admin") and not v.get("deleted")
+                    for k, v in users.items() if k != uid):
+                raise ValueError("마지막 관리자의 권한은 내릴 수 없습니다")
+            u["admin"] = bool(admin)
             self._save_users(users)
 
     def check(self, uid: str, pw: str) -> bool:
         u = self.users().get(uid)
-        if not u:
-            # 없는 아이디도 같은 시간이 걸리게 - 응답 시간으로 아이디 유무를 못 알게.
+        if not u or u.get("deleted") or "hash" not in u:
+            # 없는 아이디(삭제한 계정 포함)도 같은 시간이 걸리게 - 응답 시간으로 아이디 유무를 못 알게.
             self._hash(pw or "", b"x" * 16)
             return False
         got = hashlib.pbkdf2_hmac("sha256", (pw or "").encode("utf-8"),
@@ -268,7 +332,9 @@ class Auth:
         if not sess or sess.get("exp", 0) < time.time():
             return None
         u = self.users().get(sess["user"])
-        return self.public(sess["user"], u) if u else None   # 삭제된 계정은 무효
+        if not u or u.get("deleted"):
+            return None                                       # 삭제된 계정은 무효
+        return self.public(sess["user"], u)
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +456,112 @@ class Schema:
 
 
 # ---------------------------------------------------------------------------
+# 오토라벨: 추론 결과(clip_results_all.csv 한 행) -> 라벨 양식
+# ---------------------------------------------------------------------------
+def _parse_eq(raw) -> dict:
+    """"Dynamic object=2|Driving environment=0" -> {이름: 정수}."""
+    out = {}
+    for part in str(raw or "").split("|"):
+        k, sep, v = part.rpartition("=")
+        if sep and k.strip():
+            try:
+                out[k.strip()] = int(float(v))
+            except ValueError:
+                pass
+    return out
+
+
+def _int_or_none(v):
+    try:
+        s = str(v).strip()
+        return int(float(s)) if s not in ("", "nan", "None") else None
+    except ValueError:
+        return None
+
+
+def _snap(v: int, allowed) -> int:
+    """기준표 눈금에서 v 에 가장 가까운 값. 같은 거리면 큰 쪽(놓치는 것보다 낫다)."""
+    allowed = sorted(allowed)
+    return min(allowed, key=lambda a: (abs(a - v), -a))
+
+
+def auto_label_from_row(row: dict, schema: "Schema") -> tuple[dict, list[str]]:
+    """모델 답 한 행 -> (라벨, 알림 목록). 채점기(evaluate_labels)와 같은 규칙으로 읽는다.
+
+    - 클래스 점수: 모델은 클래스마다 점수를 따로 내지 않는다. 따로 재는 클래스
+      (Unpaved road)는 그 칸 점수, 나머지는 그 묶음의 칸 점수(field_scores, 없으면
+      묶음 점수)를 준다. 기준표 눈금 밖이면 가장 가까운 눈금으로 맞춘다(최소 1).
+    - 묶음 점수: 모델 묶음 점수와 클래스 점수 최댓값 중 큰 값.
+    - 날씨 4축: 모델 값. --weather 를 끈 실행이면 0 으로 두고 알린다.
+    - 비/눈/안개와 note: 모델이 내지 않으므로 비워 둔다.
+    """
+    import constrained_tier as CT
+    notes = []
+    raw = row.get("classes") if "classes" in row else row.get("categories")   # 옛 열 이름
+    named = [c.strip() for c in str(raw or "").split("|") if c.strip()]
+    gs = _parse_eq(row.get("group_scores"))
+    fs = _parse_eq(row.get("field_scores"))
+    if fs:
+        # 따로 재는 클래스 칸은 그 클래스를 이름 댔을 때만 센다(CT.counted_score).
+        fs = {k: CT.counted_score(k, v, named) for k, v in fs.items()}
+        for c, (g, _t, _r) in CT.CLASS_RUBRICS.items():
+            if c in fs and g in gs:
+                gs[g] = max(fs.get(g, 0), fs[c])
+    if not gs and named:
+        notes.append("모델 점수 없음 - 클래스 점수는 최솟값")
+    cats = {}
+    for c in named:
+        g = schema.cat_group.get(c)
+        if g is None:
+            notes.append(f"분류 체계에 없는 클래스 제외: {c}")
+            continue
+        if c in CT.CLASS_RUBRICS and c in fs:
+            v = fs[c]
+        elif g in fs:
+            v = fs[g]
+        else:
+            v = gs.get(g, 0)
+        allowed = schema.cat_values.get(c) or [1, 2, 3, 4]
+        s = _snap(v, allowed)
+        if s != v and v:
+            notes.append(f"{c}: 모델 점수 {v} -> 기준표 눈금 {s}")
+        cats[c] = s
+    lab = {"classes": cats}
+    for g in schema.groups:
+        top = max((s for c, s in cats.items() if schema.cat_group.get(c) == g), default=0)
+        v = max(gs.get(g, 0), top)
+        s = _snap(v, schema.group_values[g])
+        if s != v:
+            notes.append(f"{g}: 모델 점수 {v} -> 기준표 눈금 {s}")
+        lab[g] = s
+    w, miss = {}, []
+    for a in WEATHER_AXES:
+        x = _int_or_none(row.get(a))
+        if x is None:
+            miss.append(a)
+            x = 0
+        w[a] = max(0, min(4, x))
+    if miss:
+        notes.append("모델 날씨 없음(0 으로 둠): " + ", ".join(miss))
+    # --weather-tags 실행이면 모델의 비/눈/안개 태그("rain|fog")로 채운다.
+    # 그 열이 없는 실행은 빈 리스트 - 예전처럼 사람이 직접 고른다.
+    tags = str(row.get("rain_snow_fog") or "").split("|")
+    lab.update(rain_snow_fog=[t for t in RSF if t in tags], weather=w, note="")
+    return schema.normalize(lab, None), notes
+
+
+def auto_info_from_row(row: dict) -> dict:
+    """검수 화면에 보여 줄 모델 답(근거 문장)."""
+    keep = ("verdict", "classes", "observation", "ego_behavior", "unusual_elements",
+            "group_scores", "field_scores", "score_reason")
+    info = {k: str(row.get(k) or "") for k in keep}
+    if not info["classes"]:
+        info["classes"] = str(row.get("categories") or "")
+    info["weather_reason"] = {a: str(row.get(f"{a}_reason") or "") for a in WEATHER_AXES}
+    return info
+
+
+# ---------------------------------------------------------------------------
 # 데이터셋 하나 = 클립 목록 + 라벨 저장소
 # ---------------------------------------------------------------------------
 class Dataset:
@@ -403,13 +575,20 @@ class Dataset:
         self.view = cfg.get("view", "camera_front_wide_120fov")
         # mp4 프레임 속도. [NAS 라벨링]의 ←/→ 한 프레임 이동이 쓴다.
         self.fps = float(cfg.get("source_fps") or 30.0)
-        self.local = self._resolve(self.nas_path, mounts)
+        # kind: "nas" = NAS 원본(이력이 정본, labels.json 은 결과물),
+        #       "local" = pav_sample + test_label_*.json 을 직접 고친다(파일이 정본).
+        self.kind = cfg.get("kind", "nas")
+        self.file_backed = bool(cfg.get("labels_file"))
+        self.local = (Path(self.nas_path) if self.kind == "local"
+                      else self._resolve(self.nas_path, mounts))
         self.camera_dir = self.local / "camera"
         self.schema = schema
-        self.dir = store / self.id
+        self.dir = Path(cfg["dir"]) if cfg.get("dir") else store / self.id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.hist_path = self.dir / "history.jsonl"
-        self.labels_path = self.dir / "labels.json"
+        self.labels_path = (Path(cfg["labels_file"]) if self.file_backed
+                            else self.dir / "labels.json")
+        self._file_stamp = None
         self.users_path = store / "users.json"
         # 청크 단위 분배. 이력과 같은 이유로 append-only 로그가 정본이고
         # assignments.json 은 사람이 보기 위한 결과물이다.
@@ -418,6 +597,13 @@ class Dataset:
         self.assign: dict[int, str] = {}           # chunk -> user
         self.assign_events: list[dict] = []
         self.assign_ver = 0
+        # 오토라벨. 본문(라벨 + 모델 근거)은 auto_history.jsonl 에만 두고, 메모리에는
+        # uuid -> (실행, 시각, 파일 위치)만 둔다 - NAS 전체(30만 클립)를 보내도
+        # 서버 메모리가 버티게. 본문은 클립을 열 때 그 위치에서 읽는다.
+        self.auto_path = self.dir / "auto_history.jsonl"
+        self.auto: dict[str, tuple[str, str, int]] = {}
+        self.auto_ver = 0
+        self._auto_pending = (None, 0)          # ((seq, auto_ver), 개수) 캐시
 
         self.lock = threading.RLock()
         self.labels: dict[str, dict] = {}
@@ -437,8 +623,13 @@ class Dataset:
         self.index_state = "idle"          # idle | building | ready | error
         self.index_error = ""
         self._index_lock = threading.Lock()
+        # egomotion 라벨이 있는 클립. 목록/[다음] 의 "egomotion 있는 클립만" 필터가 쓴다.
+        self.ego: frozenset = frozenset()
+        self._ego_sig = None
+        self._ego_checked = 0.0
         self._load_history()
         self._load_assign()
+        self._load_auto()
 
     @staticmethod
     def _resolve(nas_path: str, mounts: dict) -> Path:
@@ -465,7 +656,8 @@ class Dataset:
                 if Path(getattr(s, "camera_dir", "")).resolve() == self.camera_dir.resolve():
                     src = s
             if src is None:
-                src = ZipSource(self.camera_dir)
+                src = (LocalSource(self.camera_dir) if self.kind == "local"
+                       else ZipSource(self.camera_dir))
             if isinstance(src, LocalSource):
                 uu = src.uuids(self.view)
                 chunk = {u: -1 for u in uu}
@@ -483,9 +675,70 @@ class Dataset:
                 self.pos = {u: i for i, u in enumerate(order)}
                 self.index_state = "ready"
             print(f"[nas_label] {self.id}: 클립 {len(order):,}개", flush=True)
+            self.refresh_ego(force=True)
+            if self.ego:
+                print(f"[nas_label] {self.id}: egomotion 있는 클립 "
+                      f"{sum(u in self.pos for u in self.ego):,}개", flush=True)
         except Exception as e:                       # noqa: BLE001
             self.index_state, self.index_error = "error", f"{type(e).__name__}: {e}"
             print(f"[nas_label] {self.id}: 인덱스 실패 - {self.index_error}", flush=True)
+
+    # --- egomotion 유무 ---
+    def _ego_dirs(self) -> list[Path]:
+        """egomotion 라벨을 찾는 곳 - 추론(egomotion.py)이 읽는 곳과 같게 둔다.
+
+        데이터셋 폴더의 labels/egomotion (NAS 원본, 로컬이면 pav_sample/labels),
+        그리고 NVIDIA NAS 데이터셋이면 이 서버의 pav_sample/labels/egomotion 도 본다.
+        NavSim 처럼 2Hz 시계열(ego_file)을 쓰는 데이터셋은 이 필터를 쓰지 않는다.
+        """
+        dirs = [self.local / "labels" / "egomotion"]
+        try:
+            from clip_source import NAS_CAMERA_DIR
+            if self.kind == "nas" and self.camera_dir.resolve() == Path(NAS_CAMERA_DIR).resolve():
+                dirs.append(ROOT / "pav_sample" / "labels" / "egomotion")
+        except (ImportError, OSError):
+            pass
+        return dirs
+
+    def refresh_ego(self, force: bool = False):
+        """egomotion 목록을 다시 읽는다. 폴더가 바뀌었을 때만(최대 1분에 한 번 확인).
+
+        파일 이름만 본다(<uuid>.egomotion.parquet, egomotion.chunk_NNNN.zip 의 목록).
+        나중에 NAS 에 청크를 더 넣어도 서버를 다시 띄우지 않고 반영된다.
+        """
+        now = time.time()
+        if not force and now - self._ego_checked < 60:
+            return
+        self._ego_checked = now
+        import zipfile
+        sig, found = [], []
+        for d in self._ego_dirs():
+            try:
+                if not d.is_dir():
+                    continue
+                st = d.stat()
+                sig.append((str(d), st.st_mtime))
+                found.append(d)
+            except OSError:
+                continue
+        if not force and sig == self._ego_sig:
+            return
+        ego = set()
+        for d in found:
+            try:
+                for p in d.iterdir():
+                    n = p.name
+                    if n.endswith(".egomotion.parquet"):
+                        ego.add(n.split(".")[0])
+                    elif n.startswith("egomotion.chunk_") and n.endswith(".zip"):
+                        try:
+                            with zipfile.ZipFile(p) as z:
+                                ego.update(m.split(".")[0] for m in z.namelist())
+                        except (zipfile.BadZipFile, OSError):
+                            pass
+            except OSError:
+                continue
+        self.ego, self._ego_sig = frozenset(ego), sig
 
     def require_index(self):
         if self.index_state != "ready":
@@ -514,11 +767,16 @@ class Dataset:
         self.events.append((ev["seq"], u))
 
     def _hist_stamp(self):
-        try:
-            st = self.hist_path.stat()
-            return (st.st_size, st.st_mtime_ns)
-        except FileNotFoundError:
-            return (0, 0)
+        def stamp(p):
+            try:
+                st = p.stat()
+                return (st.st_size, st.st_mtime_ns)
+            except FileNotFoundError:
+                return (0, 0)
+        if self.file_backed:
+            # 라벨 파일을 손으로(또는 다른 도구가) 고쳐도 다음 폴링 때 다시 읽는다.
+            return stamp(self.hist_path) + stamp(self.labels_path)
+        return stamp(self.hist_path)
 
     def _sync(self):
         """다른 프로세스(import CLI 등)가 이력에 쓴 것을 따라잡는다.
@@ -545,6 +803,10 @@ class Dataset:
                         # 마지막 줄이 쓰다 끊긴 경우 - 그 건은 저장되지 않은 것으로 본다.
                         print(f"[nas_label] {self.hist_path}:{n} 읽기 실패({e}) - 건너뜀",
                               flush=True)
+        if self.file_backed:
+            self._load_file_labels()
+            self._stamp = self._hist_stamp()
+            return
         want = self._labels_doc()
         try:
             have = json.loads(self.labels_path.read_text(encoding="utf-8"))
@@ -559,6 +821,67 @@ class Dataset:
                       f"(기존 파일: {bak.name})", flush=True)
             self._write_labels()
         self._stamp = self._hist_stamp()
+
+    # --- 파일 정본(로컬 라벨링) ---
+    def _managed(self) -> set:
+        """화면이 다루는 칸. 그 밖의 칸(influenced_ego 등 옛 칸)은 파일에 그대로 둔다."""
+        return {"classes", "rain_snow_fog", "weather", "note", *self.schema.groups}
+
+    def _load_file_labels(self):
+        """라벨은 파일에서, 이력(rev, 누가 언제)은 GUI 수정 기록에서 가져온다."""
+        try:
+            doc = json.loads(self.labels_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError) as e:
+            print(f"[nas_label] {self.labels_path} 읽기 실패({e})", flush=True)
+            doc = {}
+        clips = doc.get("clips", {}) if isinstance(doc, dict) else {}
+        meta = doc.get("_meta", {}) if isinstance(doc, dict) else {}
+        keep = self._managed()
+        self.labels = {u: {k: v for k, v in (lab or {}).items() if k in keep}
+                       for u, lab in clips.items()}
+        who = str(meta.get("labeled_by") or "파일")
+        when = str(meta.get("date") or "")
+        for u in self.labels:
+            a = self.audit.setdefault(u, {"rev": 0, "users": []})
+            a["deleted"] = False
+            # GUI 로 고친 적 없는 클립은 파일을 만든 사람/날짜로 둔다.
+            a.setdefault("created_by", who)
+            a.setdefault("created_at", when)
+            a.setdefault("updated_by", who)
+            a.setdefault("updated_at", when)
+            if not a["users"]:
+                a["users"].append(who)
+
+    def _write_file_labels(self):
+        """test_label 파일에 쓴다. 다른 칸과 _meta 는 그대로, 저장 전 원본은 .bak."""
+        try:
+            doc = json.loads(self.labels_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            doc = {}
+        old = doc.get("clips", {})
+        keep = self._managed()
+        try:
+            users = json.loads(self.users_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            users = {}
+        clips = {}
+        for u, lab in self.labels.items():
+            extra = {k: v for k, v in (old.get(u) or {}).items()
+                     if k not in keep and k != "labeler"}
+            rec = {**lab, **extra}
+            if self.hist.get(u):
+                # GUI 로 저장한 클립에는 마지막 저장자를 남긴다(NAS 라벨링과 같은 칸).
+                uid = self.audit[u]["updated_by"]
+                rec = {"labeler": {"id": uid, "name": (users.get(uid) or {}).get("name") or uid},
+                       **rec}
+            elif "labeler" in (old.get(u) or {}):
+                rec = {"labeler": old[u]["labeler"], **rec}
+            clips[u] = rec
+        doc["clips"] = clips
+        if self.labels_path.exists():
+            shutil.copy2(self.labels_path, self.labels_path.with_suffix(
+                self.labels_path.suffix + ".bak"))
+        _atomic_write(self.labels_path, json.dumps(doc, ensure_ascii=False, indent=2))
 
     def _labeled_clips(self) -> dict:
         """labels.json 의 clips - 라벨 앞에 마지막으로 저장한 사람을 붙인다.
@@ -589,6 +912,10 @@ class Dataset:
                 "clips": self._labeled_clips()}
 
     def _write_labels(self):
+        if self.file_backed:
+            self._write_file_labels()
+            self._stamp = self._hist_stamp()
+            return
         _atomic_write(self.labels_path,
                       json.dumps(self._labels_doc(), ensure_ascii=False, indent=2))
 
@@ -609,6 +936,135 @@ class Dataset:
         self._apply(ev)
         self._stamp = self._hist_stamp()
         return ev
+
+    # --- 오토라벨 ---
+    def _load_auto(self):
+        self.auto = {}
+        if self.auto_path.exists():
+            off = 0
+            with open(self.auto_path, "rb") as f:
+                for n, raw in enumerate(f, 1):
+                    line = raw.strip()
+                    if line:
+                        try:
+                            self._apply_auto(json.loads(line), off)
+                        except (json.JSONDecodeError, KeyError) as e:
+                            print(f"[nas_label] {self.auto_path}:{n} 읽기 실패({e}) - 건너뜀",
+                                  flush=True)
+                    off += len(raw)
+        self.auto_ver += 1
+
+    def _apply_auto(self, ev: dict, off: int):
+        if ev["action"] == "auto":
+            self.auto[ev["uuid"]] = (ev["run"], ev["ts"], off)
+        elif ev["action"] == "withdraw":
+            for u in ev["uuids"]:
+                if self.auto.get(u, ("",))[0] == ev["run"]:
+                    del self.auto[u]
+
+    def _write_auto(self, events: list[dict]):
+        with open(self.auto_path, "ab") as f:
+            for ev in events:
+                off = f.tell()
+                f.write((json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8"))
+                self._apply_auto(ev, off)
+            f.flush()
+            os.fsync(f.fileno())
+        self.auto_ver += 1
+
+    def auto_record(self, uuid: str) -> dict | None:
+        """이 클립의 오토라벨 본문(실행, 모델, 라벨, 근거). 없으면 None."""
+        hit = self.auto.get(uuid)
+        if hit is None:
+            return None
+        with open(self.auto_path, "rb") as f:
+            f.seek(hit[2])
+            return json.loads(f.readline())
+
+    def auto_pending(self) -> int:
+        key = (self.seq, self.auto_ver)
+        if self._auto_pending[0] != key:
+            self._auto_pending = (key, sum(1 for u in self.auto if u not in self.labels))
+        return self._auto_pending[1]
+
+    def import_auto(self, rows: list[dict], run: str, model: str, by: str,
+                    dry: bool = False) -> dict:
+        """추론 결과 행들을 미검수 오토라벨로 넣는다. 사람 라벨이 있는 클립은 건너뛴다.
+
+        같은 클립에 다른 실행의 미검수 오토라벨이 있으면 이번 것으로 바꾼다.
+        dry 면 세기만 한다(화면이 보내기 전에 확인을 받는다).
+        """
+        self.require_index()
+        res = {"rows": len(rows), "send": 0, "replace": 0, "same": 0, "labeled": 0,
+               "missing": 0, "bad": 0, "notes": {}}
+        ts = now_iso()
+        events = []
+        with self.lock:
+            self._sync()
+            for r in rows:
+                u = str(r.get("uuid") or "").strip()
+                if u not in self.pos:
+                    res["missing"] += 1
+                    continue
+                if u in self.labels:
+                    res["labeled"] += 1
+                    continue
+                if (str(r.get("parse_ok", "1")).strip() in ("0", "False", "false")
+                        or _int_or_none(r.get("n_frames")) == 0):
+                    res["bad"] += 1         # 답을 못 읽었거나 영상을 못 읽은 클립
+                    continue
+                try:
+                    lab, notes = auto_label_from_row(r, self.schema)
+                except ValueError:
+                    res["bad"] += 1
+                    continue
+                cur = self.auto.get(u)
+                if cur and cur[0] == run:
+                    res["same"] += 1
+                    continue
+                res["replace" if cur else "send"] += 1
+                for nt in notes:
+                    k = nt.split(":")[0] if "->" not in nt else "기준표 눈금으로 맞춤"
+                    res["notes"][k] = res["notes"].get(k, 0) + 1
+                if not dry:
+                    events.append({"action": "auto", "ts": ts, "by": by, "run": run,
+                                   "model": model, "uuid": u, "label": lab,
+                                   "notes": notes, "info": auto_info_from_row(r)})
+            if events:
+                self._write_auto(events)
+        return res
+
+    def withdraw_auto(self, run: str, by: str, dry: bool = False) -> dict:
+        """그 실행이 보낸 미검수 오토라벨을 거둔다. 이미 검수한 클립은 그대로."""
+        with self.lock:
+            uu = [u for u, a in self.auto.items() if a[0] == run and u not in self.labels]
+            if uu and not dry:
+                self._write_auto([{"action": "withdraw", "ts": now_iso(), "by": by,
+                                   "run": run, "uuids": uu}])
+        return {"withdrawn": len(uu)}
+
+    def auto_run_summary(self, run: str) -> dict:
+        """실행 하나의 오토라벨 현황: 미검수, 검수(그대로 / 고침), 많이 고친 칸."""
+        with self.lock:
+            self._sync()
+            pending = sum(1 for u, a in self.auto.items() if a[0] == run and u not in self.labels)
+            kept = fixed = 0
+            fields: dict[str, int] = {}
+            for evs in self.hist.values():
+                for ev in evs:
+                    fa = ev.get("from_auto")
+                    if not fa or fa.get("run") != run:
+                        continue
+                    if fa.get("changes"):
+                        fixed += 1
+                        for c in fa["changes"]:
+                            f = c["field"]
+                            fields[f] = fields.get(f, 0) + 1
+                    else:
+                        kept += 1
+        top = sorted(fields.items(), key=lambda x: -x[1])[:8]
+        return {"pending": pending, "reviewed": kept + fixed, "kept": kept,
+                "fixed": fixed, "top_fields": top}
 
     # --- 작업 중 표시 ---
     def active_claims(self) -> dict[str, str]:
@@ -788,7 +1244,11 @@ class Dataset:
         a = self.audit.get(u, {})
         r = {"uuid": u, "chunk": self.chunk.get(u), "labeled": lab is not None,
              "rev": a.get("rev", 0), "claimed_by": claims.get(u),
-             "assignee": self.assignee(u)}
+             "assignee": self.assignee(u), "ego": u in self.ego}
+        if u in self.auto:
+            # 오토라벨을 보낸 실행. 사람이 검수해 라벨이 생긴 뒤에도 남긴다 - 목록이
+            # "오토라벨 + 라벨 완료"로 어디서 온 라벨인지 보여 준다(미검수는 labeled=False).
+            r["auto"] = self.auto[u][0]
         if lab is not None:
             r.update(created_by=a.get("created_by"), created_at=a.get("created_at"),
                      updated_by=a.get("updated_by"), updated_at=a.get("updated_at"),
@@ -804,13 +1264,17 @@ class Dataset:
             for x in self.audit[u].get("users", []):
                 by[x] = by.get(x, 0) + 1
         at, ad = self._mine(user)
-        return {"total": total, "labeled": labeled, "unlabeled": total - labeled,
+        ego = [u for u in self.ego if u in self.pos]
+        return {"ego": len(ego), "ego_labeled": sum(1 for u in ego if u in self.labels),
+                "total": total, "labeled": labeled, "unlabeled": total - labeled,
                 "claimed": len(claims),
                 "mine": by.get(user, 0), "labelers": by,
+                "auto_pending": self.auto_pending(),
                 "assigned": at, "assigned_labeled": ad}
 
     def list(self, q: dict, user: str) -> dict:
         self.require_index()
+        self.refresh_ego()
         claims = self.active_claims()
         status = q.get("status", "all")
         needle = (q.get("q") or "").strip().lower()
@@ -821,6 +1285,8 @@ class Dataset:
                 cand = [u for u in self.order if u not in self.labels]
             elif status == "claimed":
                 cand = [u for u in self.order if u in claims]
+            elif status == "auto":
+                cand = [u for u in self.order if u in self.auto and u not in self.labels]
             elif status in ("labeled", "mine"):
                 who = user if status == "mine" else labeler
                 cand = [u for u in self.order if u in self.labels
@@ -831,6 +1297,8 @@ class Dataset:
             if who:
                 want = None if who == "@none" else (user if who == "@me" else who)
                 cand = [u for u in cand if self.assign.get(self.chunk.get(u, -2)) == want]
+            if q.get("ego") == "1":
+                cand = [u for u in cand if u in self.ego]
             if needle:
                 cand = [u for u in cand if needle in u]
             if q.get("chunk", "") != "":
@@ -856,14 +1324,17 @@ class Dataset:
         claims = self.active_claims()
         with self.lock:
             return {"row": self.row(uuid, claims), "label": self.labels.get(uuid),
+                    "auto": self.auto_record(uuid),
                     "idx": self.pos[uuid], "history": list(reversed(self.hist.get(uuid, [])))}
 
     def next_clip(self, after: str | None, user: str, step: int = 1,
-                  only_unlabeled: bool = True, scope: str = "any") -> str | None:
+                  only_unlabeled: bool = True, scope: str = "any",
+                  kind: str = "", ego_only: bool = False) -> str | None:
         """after 다음(이전)의 미라벨 클립. 남이 작업 중인 클립은 건너뛴다.
 
         scope: mine = 내게 할당된 청크만, free = 내 것 + 미할당 청크(남의 할당은
-        건너뜀), any = 전부.
+        건너뜀), any = 전부. ego_only 면 egomotion 라벨이 있는 클립만 고른다
+        (only_unlabeled 가 아니어도 - 이전/다음 이동도 그 클립들 사이에서만).
         """
         self.require_index()
         claims = self.active_claims()
@@ -872,11 +1343,17 @@ class Dataset:
             seq = [u for c in cs for u in self.chunk_clips.get(c, [])]
         else:
             seq = self.order
+        if ego_only:
+            self.refresh_ego()
+            # 30만 클립을 다 돌지 않게 미리 좁힌다. 순서(order)는 그대로다.
+            ego = self.ego
+            seq = [u for u in seq if u in ego]
         n = len(seq)
         if not n:
             return None
-        if scope == "mine":
-            # 목록 순서(order)상 after 다음에 오는 내 클립부터.
+        if seq is not self.order:
+            # 좁힌 목록: order 상 after 다음에 오는 것부터. after 가 목록 밖
+            # (예: egomotion 없는 클립을 보던 중)이어도 그 자리의 다음/이전이 된다.
             p = self.pos.get(after, -1)
             ps = [self.pos[u] for u in seq]
             i = (bisect.bisect_right(ps, p) - 1) if step > 0 else bisect.bisect_left(ps, p)
@@ -887,6 +1364,8 @@ class Dataset:
             if not only_unlabeled:
                 return u
             if u in self.labels:
+                continue
+            if kind == "auto" and u not in self.auto:     # 미검수 오토라벨만
                 continue
             if claims.get(u) not in (None, user):
                 continue
@@ -908,7 +1387,8 @@ class Dataset:
                     changed.append(self.row(u, claims))
             return {"seq": self.seq, "changed": changed, "claims": claims,
                     "counts": self.counts(user, claims) if self.order is not None else None,
-                    "index_state": self.index_state, "assign_ver": self.assign_ver}
+                    "index_state": self.index_state, "assign_ver": self.assign_ver,
+                    "auto_ver": self.auto_ver}
 
     # --- 쓰기 ---
     def save(self, uuid: str, raw: dict, user: str, base_rev) -> dict:
@@ -926,7 +1406,14 @@ class Dataset:
             new = self.schema.normalize(raw, prev)
             if prev is not None and not Schema.diff(prev, new):
                 return {"unchanged": True, "rev": rev, "label": prev}
-            ev = self._record(uuid, user, "create" if prev is None else "update", prev, new)
+            extra = None
+            if prev is None and uuid in self.auto:
+                # 오토라벨 검수 - 모델 값에서 무엇을 바꿨는지 남긴다(그대로면 빈 목록).
+                a = self.auto_record(uuid)
+                extra = {"from_auto": {"run": a["run"], "ts": a["ts"],
+                                       "changes": Schema.diff(a["label"], new)}}
+            ev = self._record(uuid, user, "create" if prev is None else "update", prev, new,
+                              extra=extra)
             self._write_labels()
             return {"saved": True, "rev": ev["rev"], "label": new, "event": ev}
 
@@ -947,6 +1434,7 @@ class Dataset:
 
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "nas_path": self.nas_path,
+                "kind": self.kind,
                 "local_path": str(self.local), "view": self.view, "fps": self.fps,
                 "labels_file": (str(self.labels_path.relative_to(ROOT))
                                 if self.labels_path.is_relative_to(ROOT)
@@ -973,6 +1461,29 @@ class LabelingService:
             self.datasets[ds.id] = ds
             if warm:
                 ds.start_index()
+        # [로컬 라벨링]: pav_sample + 라벨 파일마다 데이터셋 하나. 라벨 파일을 새로
+        # 만들면 서버를 다시 띄워야 목록에 나온다.
+        local = ROOT / "pav_sample"
+        if (local / "camera").is_dir():
+            for f in sorted(LOCAL_LABEL_DIR.glob("test_label_*.json")):
+                # 클래스를 점수 없이 이름 목록으로 적은 옛 양식(test_label_333.json)은
+                # 지금 양식(클래스별 1~4점)으로 저장하면 파일 양식이 바뀌므로 다루지 않는다.
+                try:
+                    clips = json.loads(f.read_text(encoding="utf-8")).get("clips", {})
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if any(isinstance((v or {}).get("classes"), list) for v in clips.values()):
+                    print(f"[nas_label] 로컬 라벨링 제외(옛 양식 - classes 가 목록): {f.name}",
+                          flush=True)
+                    continue
+                ds = Dataset({"id": "local." + f.stem, "name": f.name, "kind": "local",
+                              "nas_path": str(local), "labels_file": str(f),
+                              "dir": str(store / "local_pav_sample" / f.stem),
+                              "view": "camera_front_wide_120fov", "source_fps": 30},
+                             {}, self.schema, store, ())
+                self.datasets[ds.id] = ds
+                if warm:
+                    ds.start_index()
 
     def schema_info(self) -> dict:
         import constrained_tier as CT
@@ -1098,13 +1609,15 @@ class LabelingService:
                 ds = self._ds(q)
                 scope = q.get("scope") if q.get("scope") in ("mine", "free") else "any"
                 u = ds.next_clip(q.get("after") or None, uid, -1 if q.get("dir") == "prev" else 1,
-                                 q.get("any") != "1", scope)
+                                 q.get("any") != "1", scope,
+                                 "auto" if q.get("kind") == "auto" else "",
+                                 ego_only=q.get("ego") == "1")
                 return h._json({"uuid": u, "idx": ds.pos.get(u) if u else None})
             if ep == "assignments":
                 ds = self._ds(q)
                 return h._json(dict(ds.assign_summary(), users=[
                     {"user": k, "name": v.get("name", k), "admin": bool(v.get("admin"))}
-                    for k, v in sorted(self.auth.users().items())]))
+                    for k, v in sorted(self.auth.active_users().items())]))
             if ep == "poll":
                 return h._json(self._ds(q).poll(int(q.get("since") or 0), uid))
             if ep == "video":
@@ -1120,7 +1633,7 @@ class LabelingService:
                                  src.size_of(ds.view, u), "video/mp4", None)
             if ep == "users" and me["admin"]:
                 return h._json({"users": [self.auth.public(k, v)
-                                          for k, v in sorted(self.auth.users().items())]})
+                                          for k, v in sorted(self.auth.active_users().items())]})
             return h._err("unknown endpoint: " + ep, 404)
 
         if ep == "save":
@@ -1138,7 +1651,7 @@ class LabelingService:
         if ep in ("assign", "assign_auto"):
             if not me["admin"]:
                 return h._err("관리자만 분배할 수 있습니다", 403)
-            ds, known = self._ds(b), self.auth.users()
+            ds, known = self._ds(b), self.auth.active_users()
             if ep == "assign":
                 target = (b.get("user") or "").strip() or None
                 if target and target not in known:
@@ -1155,12 +1668,28 @@ class LabelingService:
                 return h._err("현재 비밀번호가 맞지 않습니다", 400)
             self.auth.set_user(uid, b.get("new") or "")
             return h._json({"ok": True})
-        if ep == "useradd":
+        # 계정 관리(관리자): 추가는 라벨러로 만들고, 권한/비밀번호/삭제는 계정
+        # 목록의 행마다 따로 부른다.
+        if ep in ("useradd", "userpw", "username", "userrole", "userdel"):
             if not me["admin"]:
                 return h._err("관리자만 할 수 있습니다", 403)
-            self.auth.set_user((b.get("user") or "").strip(), b.get("password") or "",
-                               name=(b.get("name") or "").strip() or None,
-                               admin=bool(b.get("admin")), create=not b.get("reset"))
+            target = (b.get("user") or "").strip()
+            try:
+                if ep == "useradd":
+                    self.auth.set_user(target, b.get("password") or "",
+                                       name=(b.get("name") or "").strip() or None,
+                                       admin=False, create=True)
+                elif ep == "userpw":
+                    self.auth.set_user(target, b.get("password") or "")
+                elif ep == "username":
+                    self.auth.set_name(target, b.get("name") or "")
+                elif ep == "userrole":
+                    self.auth.set_admin(target, bool(b.get("admin")))
+                else:
+                    self.auth.del_user(target, by=uid)
+            except ValueError as e:
+                return h._err(str(e), 400)
+            print(f"[nas_label] {ep}: {target} by {uid}", flush=True)
             return h._json({"ok": True})
         return h._err("unknown endpoint: " + ep, 404)
 
@@ -1204,12 +1733,14 @@ def main():
             print(f"변경: {args.user}")
         elif args.cmd == "userdel":
             auth.del_user(args.user)
-            print(f"삭제: {args.user}")
+            print(f"삭제: {args.user} (로그인 불가, 이름과 라벨 이력은 남김)")
         elif args.cmd == "users":
             for k, v in sorted(auth.users().items()):
-                print(f"{k:20s} {v.get('name', ''):16s} {'admin' if v.get('admin') else ''}")
+                tag = (f"deleted {v['deleted'][:10]}" if v.get("deleted")
+                       else "admin" if v.get("admin") else "")
+                print(f"{k:20s} {v.get('name', ''):16s} {tag}")
         elif args.cmd == "import":
-            if args.user not in auth.users():
+            if args.user not in auth.active_users():
                 sys.exit(f"없는 계정: {args.user}")
             svc = LabelingService(warm=False)
             ds = svc.datasets.get(args.dataset) or sys.exit(f"없는 데이터셋: {args.dataset}")
