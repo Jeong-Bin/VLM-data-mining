@@ -285,6 +285,22 @@ class ZipSource:
                     pass
         return {"zips": n, "newest": round(newest, 3)}
 
+    @staticmethod
+    def _fp_same(a, b) -> bool:
+        """지문 비교. mtime 은 초 단위까지만 본다.
+
+        SFTP(sshfs)는 mtime 을 초 단위로만 주고 SMB 는 소수점까지 준다.
+        그대로 비교하면 sshfs 로 마운트한 서버와 SMB 서버가 서로의 인덱스를
+        "바뀌었다"고 보고 번갈아 다시 만든다.
+        """
+        if not (isinstance(a, dict) and isinstance(b, dict)):
+            return False
+        try:
+            return (a.get("zips") == b.get("zips")
+                    and int(a.get("newest")) == int(b.get("newest")))
+        except (TypeError, ValueError):
+            return False
+
     @property
     def index(self):
         if self._idx is not None:
@@ -297,7 +313,7 @@ class ZipSource:
             except (json.JSONDecodeError, OSError):
                 blob = None
             # 옛 형식(맵만 저장)은 지문이 없다 - 새로 만든다.
-            if isinstance(blob, dict) and blob.get("fingerprint") == fp:
+            if isinstance(blob, dict) and self._fp_same(blob.get("fingerprint"), fp):
                 self._idx = blob["index"]
                 return self._idx
             if blob is not None:
@@ -331,7 +347,7 @@ class ZipSource:
                     blob = json.loads(self.cache.read_text())
                 except (json.JSONDecodeError, OSError):
                     continue  # 아직 쓰는 중
-                if isinstance(blob, dict) and blob.get("fingerprint") == fp:
+                if isinstance(blob, dict) and self._fp_same(blob.get("fingerprint"), fp):
                     self._idx = blob["index"]
                     return self._idx
             if not lock.exists():
@@ -400,7 +416,8 @@ class ZipSource:
             if self.cache.exists():
                 blob = json.loads(self.cache.read_text())
                 if (isinstance(blob, dict)
-                        and blob.get("fingerprint") == self._fingerprint()
+                        and self._fp_same(blob.get("fingerprint"),
+                                         self._fingerprint())
                         and key in blob.get("index", {})):
                     self._idx = blob["index"]
                     return True
