@@ -12,9 +12,6 @@
   python prompt_preview.py --trace '{"weather": true, ...}'
       --preview 에 더해, 전문의 각 구간이 어느 문장 상수(또는 분류 체계 파일의
       어느 칸)에서 왔는지 트리로 낸다. GUI [프롬프트] 탭이 이것으로 그린다.
-
-gui_server 는 표준 라이브러리만 쓰고 이 스크립트는 edge_case_mining(cv2/av)을
-import 하므로 별도 프로세스로 부른다. 매번 새 프로세스라 방금 고친 파일을 읽는다.
 """
 from __future__ import annotations
 

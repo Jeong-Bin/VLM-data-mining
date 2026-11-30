@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""edge-case 마이닝 GUI 백엔드 - 표준 라이브러리만 쓰는 로컬 웹 서버.
-
-왜 Flask/FastAPI 를 안 쓰나:
-  이 서버의 base 환경은 pip 설치 한 번으로 torch 가 CUDA 13 판으로 갈려
-  GPU 8장이 전부 먹통이 된 적이 있다(20260824). 추론 파이프라인이 얹혀
-  있는 환경에 웹 프레임워크를 새로 넣을 이유가 없다 - http.server 로
-  충분하고, 새 의존성이 0 이면 그 사고가 반복될 여지도 0 이다.
-
-제공 기능(요청 3가지):
-  1) 추론 실행 + 성능 리포트 + 클래스별 TP/FP/FN 목록 + 영상 다운로드
-  2) 씬(클래스 정의)과 라벨 추가/수정
-  3) 씬 검색 - uuid / 클래스 / 점수 필터
-
-채점은 evaluate_labels.py 의 함수를 그대로 불러 쓴다. 지표 계산을 여기서
-다시 구현하면 CLI 와 GUI 가 서로 다른 숫자를 내놓게 되고, 그건 이 프로젝트가
-이미 한 번 겪은 사고다(집계는 D 기준, 채점은 C 기준으로 갈렸던 건).
+"""edge-case 마이닝 GUI 백엔드.
 
 실행:
   python3 gui_server.py                 # http://127.0.0.1:8000
@@ -42,7 +27,6 @@ from pathlib import Path
 import config
 import evaluate_labels as EV
 from constrained_tier import TIER_VALUES, GROUP_RUBRICS
-import prompt_registry as PR
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
@@ -1413,217 +1397,6 @@ def write_single_labels(opts: dict, uuid: str, jid: str):
     return p
 
 
-def gpu_status() -> dict:
-    """nvidia-smi 의 GPU 목록과 사용량. 번호는 nvidia-smi 번호(= PCI 버스 순서).
-
-    GPU 가 버스에서 떨어지면(Xid 79) nvidia-smi 가 오래 걸리거나 실패한다 -
-    시간 제한을 두고, 실패하면 이유만 돌려준다(화면은 번호 입력만 받는다).
-    """
-    def q(args):
-        r = subprocess.run(["nvidia-smi", *args, "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=8)
-        if r.returncode != 0:
-            raise RuntimeError((r.stderr or r.stdout).strip()[:300])
-        return [[x.strip() for x in ln.split(",")] for ln in r.stdout.strip().splitlines() if ln.strip()]
-    try:
-        gpus = q(["--query-gpu=index,uuid,name,memory.used,memory.total,utilization.gpu"])
-        apps = q(["--query-compute-apps=gpu_uuid,pid,used_memory"])
-    except (OSError, subprocess.SubprocessError, RuntimeError) as e:
-        return {"ok": False, "error": f"nvidia-smi 실패: {e}", "gpus": []}
-    procs: dict[str, int] = {}
-    for a in apps:
-        if a:
-            procs[a[0]] = procs.get(a[0], 0) + 1
-    out = []
-    for g in gpus:
-        try:
-            out.append({"index": int(g[0]), "name": g[2], "mem_used": int(float(g[3])),
-                        "mem_total": int(float(g[4])),
-                        "util": int(float(g[5])) if g[5] not in ("[N/A]", "") else None,
-                        "procs": procs.get(g[1], 0)})
-        except (ValueError, IndexError):
-            continue
-    return {"ok": True, "gpus": out}
-
-
-def parse_gpus(spec) -> list[int] | None:
-    """"0,1, 3" -> [0, 1, 3]. 비었으면 None. 형식이 틀리거나 없는 번호면 ValueError."""
-    if spec is None or str(spec).strip() == "":
-        return None
-    parts = [x for x in re.split(r"[,\s]+", str(spec).strip()) if x]
-    if not all(x.isdigit() for x in parts):
-        raise ValueError(f"GPU 번호는 숫자를 쉼표로 구분해 적습니다: {spec}")
-    gpus = [int(x) for x in parts]
-    if len(set(gpus)) != len(gpus):
-        raise ValueError(f"GPU 번호가 겹칩니다: {spec}")
-    st = gpu_status()
-    if st["ok"] and st["gpus"]:
-        have = {g["index"] for g in st["gpus"]}
-        bad = [g for g in gpus if g not in have]
-        if bad:
-            raise ValueError(f"없는 GPU 번호: {', '.join(map(str, bad))} "
-                             f"(있는 GPU: {', '.join(map(str, sorted(have)))})")
-    return gpus
-
-
-# 오토라벨: [NAS 추론 결과]의 실행 하나를 [NAS 라벨링]의 미검수 오토라벨로 보낸다.
-# 대상 데이터셋은 그 실행의 --data 로 정한다(local = pav_sample 은 라벨 저장소가 없다).
-def autolabel_target(name: str):
-    """실행 이름 -> (실행 폴더, [NAS 라벨링] 데이터셋, 모델 id). 안 되면 ValueError."""
-    d = RESULTS / name
-    if not name or not d.is_dir() or not _safe_under(RESULTS, d):
-        raise ValueError("없는 실행: " + name)
-    if NL is None:
-        raise ValueError("NAS 라벨링이 꺼져 있습니다")
-    argv = {}
-    if (d / "run_config.json").exists():
-        argv = config.read_run_config(d / "run_config.json").get("argv", {})
-    # --data 를 기록하기 전 실행은 결과 폴더로 가린다(labeled 스크립트의 기본은 local).
-    data = argv.get("data") or ("local" if name.startswith("Nvidia-PAV(local_pav_sample)/")
-                                else "nas")
-    ds = scope_dataset(data)
-    if ds is None:
-        raise ValueError(f"이 실행의 데이터({data})에는 [NAS 라벨링] 저장소가 없습니다")
-    return d, ds, argv.get("model") or ""
-
-
-def read_result_rows(run_dir: Path) -> list[dict]:
-    """clip_results_all.csv(2차 확인까지 반영된 최종 결과)의 행. uuid 중복은 앞의 것."""
-    import csv
-    p = run_dir / "clip_results_all.csv"
-    if not p.exists():
-        raise ValueError("clip_results_all.csv 가 없습니다 - 추론이 끝나 샤드가 병합된 "
-                         "실행만 보낼 수 있습니다")
-    csv.field_size_limit(1 << 30)
-    rows, seen = [], set()
-    with open(p, newline="", encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            # 카테고리 -> 클래스로 이름을 바꾸기 전 실행의 열 이름도 읽는다(채점기와 같은 표).
-            r = {config.OLD_NAMES.get(k, k): v for k, v in r.items()}
-            u = (r.get("uuid") or "").strip()
-            if u and u not in seen:
-                seen.add(u)
-                rows.append(r)
-    return rows
-
-
-# ---------------------------------------------------------------------------
-# [프롬프트] 탭: 문장은 prompt_registry 가 원본 .py 에서 읽고 고쳐 쓴다. 조립 검사와
-# 미리보기는 edge_case_mining(cv2/av)을 import 해야 해서 추론용 파이썬으로 따로
-# 돌린다(prompt_preview.py) - 이 서버는 표준 라이브러리만 쓴다.
-# ---------------------------------------------------------------------------
-_PROMPT_PY = None
-
-
-def prompt_python() -> str:
-    """추론 의존성(cv2, av)이 있는 파이썬. 스크립트(run_*.sh)가 고르는 것과 같은 순서."""
-    global _PROMPT_PY
-    if _PROMPT_PY:
-        return _PROMPT_PY
-    cands = [os.environ.get("PYBIN"), shutil.which("python3"),
-             "/home/etri/miniconda3/bin/python3", os.sys.executable]
-    for c in cands:
-        if not c:
-            continue
-        try:
-            r = subprocess.run([c, "-c", "import cv2, av, numpy, PIL"],
-                               capture_output=True, timeout=60)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if r.returncode == 0:
-            _PROMPT_PY = c
-            return c
-    raise RuntimeError("cv2/av 가 있는 파이썬을 찾지 못했습니다 (PYBIN 으로 지정)")
-
-
-def run_prompt_tool(*args: str, timeout: int = 120) -> dict:
-    r = subprocess.run([prompt_python(), str(ROOT / "prompt_preview.py"), *args],
-                       capture_output=True, text=True, timeout=timeout, cwd=ROOT)
-    try:
-        return json.loads(r.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        return {"ok": False, "errors": [(r.stderr or r.stdout or "출력 없음")[-1500:]]}
-
-
-def save_prompt(sid: str, text: str, base: str | None, user: str,
-                scene: str = "") -> dict:
-    """문장 하나를 원본 파일에 쓰고, 실제 조립을 검사한다. 실패하면 되돌린다.
-
-    sid 가 "scene|..." 이면 .py 가 아니라 분류 체계 파일(scene)의 문장이다.
-    """
-    if sid.startswith("scene|"):
-        res = PR.write_scene(scene, sid, text, base, user)
-        if res["src_before"] is None:
-            return {"changed": False}
-        chk = run_prompt_tool("--preview", json.dumps(
-            {"scene": res["file"], "unknown": True, "weather": True,
-             "time_spans": "inline"}))
-        chk = ({"ok": True, "n": 1} if "text" in chk
-               else {"ok": False, "errors": chk.get("errors") or ["?"]})
-        sid = res["file"] + ":" + sid
-    else:
-        res = PR.write(sid, text, base, user)
-        if res["src_before"] is None:                   # 바뀐 것 없음
-            return {"changed": False}
-        chk = run_prompt_tool("--check")
-    if not chk.get("ok"):
-        PR.restore_file(res["file"], res["src_before"])
-        raise ValueError("조립 검사에 실패해 되돌렸습니다: "
-                         + "; ".join(chk.get("errors") or ["?"]))
-    PR.log_history(sid, user, res["before"], res["after"],
-                   datetime.now().isoformat(timespec="seconds"))
-    print(f"[prompt] {user or 'local'}: {sid} 수정 ({res['file']})", flush=True)
-    return {"changed": True, "file": res["file"], "check": chk}
-
-
-def prompt_runs(limit: int = 40) -> list[dict]:
-    """[프롬프트] 탭의 "어느 실행의 설정으로 볼까" 목록 - 최근 실행의 run_config 에서
-    프롬프트를 정하는 옵션만 뽑는다(prompt_preview.build 의 옵션 이름)."""
-    out = []
-    for d in run_dirs():
-        f = d / "run_config.json"
-        if not f.exists():
-            continue
-        try:
-            cfg = config.read_run_config(f)
-        except (OSError, ValueError):
-            continue
-        a, k = cfg.get("argv") or {}, cfg.get("key") or {}
-        pick = lambda *names, default=None: next(
-            (src[n] for n in names for src in (a, k) if n in src and src[n] is not None),
-            default)
-        scene = Path(str(pick("scene_json", default="") or "")).name
-        ts = pick("time_spans")
-        ts = "inline" if ts is True else (ts or "")
-        weather_only = bool(pick("weather_only", "difficulty_only", default=False))
-        opts = {
-            "scene": scene if (ROOT / scene).is_file() and scene else "",
-            "unknown": bool(pick("unknown_classes", default=False)),
-            "group": pick("group", default="all") or "all",
-            "timeline": bool(pick("timeline", default=False)),
-            "score": bool(pick("score_classes", default=True)),
-            "weather": bool(pick("weather", "difficulty", default=False)) or weather_only,
-            "weather_only": weather_only,
-            "weather_tags": bool(pick("weather_tags", default=False)),
-            "time_spans": ts,
-            "ego": bool(pick("use_egomotion", default=True)),
-            "fps": pick("clip_fps", default=2.0),
-            "frames": pick("clip_max_frames", default=80),
-            "video": bool(pick("clip_video_input", "video_input", default=True)),
-            "n_views": 1 if pick("single_view", default=True) else 3,
-            "explain_traj": bool(pick("explain_traj", default=False)),
-        }
-        out.append({"name": rel_run_name(d), "ts": cfg.get("timestamp", ""),
-                    "memo": pick("memo", default="") or "",
-                    "prompt_sha": k.get("prompt_sha"), "scene_missing": not opts["scene"],
-                    "recheck": (d / "evaluation_before_recheck.log").exists()
-                    or any(d.glob("recheck*")),
-                    "opts": opts})
-        if len(out) >= limit:
-            break
-    return out
-
-
 def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     model = opts.get("model", "Qwen/Qwen3-VL-8B-Instruct")
     spec = MODELS.get(model)
@@ -1640,17 +1413,12 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 몇 분을 버린다 - 1개로 못박는다. 시각화는 이 기능의 목적이므로 강제.
     single = (opts.get("single_uuid") or "").strip()
 
-    # GPU 는 번호로 고른다(nvidia-smi 번호 - 스크립트가 CUDA_DEVICE_ORDER=PCI_BUS_ID 로
-    # 맞춘다). 8B 는 GPU 한 장에 샤드 하나라 샤드 수 = 고른 GPU 수, 27B 는 고른
-    # GPU 들에 모델 하나를 나눠 올린다. 단일 클립 8B 는 첫 번째 GPU 한 장만 쓴다.
-    # gpus 없이 shards 만 오면(예전 화면/API) 예전처럼 0..N-1 이다.
     is27 = "27b" in script
-    gpus = parse_gpus(opts.get("gpus"))
     if is27:
-        if gpus:
-            cmd += ["--gpus", ",".join(map(str, gpus))]
-    elif gpus:
-        cmd += ["--gpus", ",".join(map(str, gpus[:1] if single else gpus))]
+        if opts.get("gpus"):
+            cmd += ["--gpus", "1" if single else str(opts["gpus"])]
+        elif single:
+            cmd += ["--gpus", "1"]
     elif single:
         cmd += ["--num-shards", "1"]
     elif opts.get("shards"):
@@ -1671,9 +1439,15 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
         cmd += ["--scene-json", str(ROOT / opts["scene_json"])]
     if opts.get("use_egomotion"):
         cmd += ["--use-egomotion"]
-    # 궤적 오버레이(--traj / --explain-traj)는 GUI 에서 뺐다(2026-11-24).
-    # 옛 작업 기록의 opts 에 "traj" 가 남아 있어도 넘기지 않는다 - 필요하면
-    # 스크립트를 직접 실행한다.
+    # 궤적 드롭박스는 "center+explain" 처럼 모드와 설명 여부를 한 값에 담는다.
+    # 화면에서 둘을 따로 고르게 하면 "설명만 켜고 궤적은 끈" 무의미한 조합이
+    # 생기므로, 조합 자체를 선택지로 두고 여기서 두 플래그로 나눈다.
+    traj = opts.get("traj") or ""
+    if traj:
+        mode, _, suffix = traj.partition("+")
+        cmd += ["--traj", mode]
+        if suffix == "explain":
+            cmd += ["--explain-traj"]
     # 시각화 기본값이 스크립트마다 반대다: labeled_* 는 off(--viz 로 켬),
     # nas_* 는 on(--no-viz 로 끔). 켤 때는 --viz-normal/--viz-special 로
     # 어느 쪽이든 명시적으로 켜지고, 끌 때는 nas_* 에만 --no-viz 가 필요하다.
@@ -1701,11 +1475,6 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 날씨 4축은 점수와 별개 축이라 기본 off - 켤 때만 넘긴다.
     elif opts.get("difficulty"):
         cmd += ["--weather"]
-    # 비/눈/안개 태그는 날씨 단계 끝에 붙으므로 날씨를 켠 실행에만 넘긴다
-    # (날씨 없이 넘기면 edge_case_mining 이 멈춘다).
-    if opts.get("weather_tags") and (opts.get("difficulty_only")
-                                     or opts.get("difficulty")):
-        cmd += ["--weather-tags"]
     # Unknown 클래스(예상 못한 새 종류)를 메뉴에 넣는다. 화면 기본값은 켜짐,
     # CLI 기본값은 꺼짐이다. 날씨만 추론하면 클래스를 다루지 않으므로 뺀다.
     if opts.get("unknown_classes") and not opts.get("difficulty_only"):
@@ -2032,18 +1801,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("no such run", 404)
             return self._json(aggregate_run(d))
 
-        if p == "/api/gpus":
-            return self._json(gpu_status())
-
-        if p == "/api/autolabel":
-            try:
-                d, ds, model = autolabel_target(q.get("name", ""))
-            except ValueError as e:
-                return self._json({"supported": False, "reason": str(e)})
-            return self._json({"supported": True, "dataset": ds.id, "dataset_name": ds.name,
-                               "model": model,
-                               "summary": ds.auto_run_summary(q.get("name", ""))})
-
         if p == "/api/aggregate_log":
             d = RESULTS / q.get("name", "")
             lp = d / "aggregate_clip.log"
@@ -2110,17 +1867,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err("forbidden", 403)
             return self._send_file(ROOT / rel, download=q.get("dl") == "1")
 
-        if p == "/api/prompts":
-            out = PR.listing()
-            out["scenes"] = list_scene_files()
-            out["can_edit"] = self._prompt_admin()
-            out["ph"] = PR.PH
-            return self._json(out)
-        if p == "/api/prompts/history":
-            return self._json({"history": PR.history(q.get("id") or None)})
-        if p == "/api/prompts/runs":
-            return self._json({"runs": prompt_runs()})
-
         if p == "/api/evaluation_log":
             d = RESULTS / q.get("name", "")
             f = d / "evaluation.log"
@@ -2144,31 +1890,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._err(f"{type(e).__name__}: {e}", 500)
 
-    def _prompt_admin(self) -> bool:
-        """프롬프트 원본을 고칠 수 있는가. SSH 터널로 들어온 요청은 모두 로컬이라
-        _full_access 만으로는 라벨러도 통과하므로, 로그인 기능이 있으면 관리자만."""
-        if NL is None:
-            return self._is_local()
-        me = self._me()
-        return bool(me and me.get("admin"))
-
     def _post(self, p, b):
-        if p == "/api/prompts":
-            if not self._prompt_admin():
-                return self._err("프롬프트 원본은 관리자 계정만 고칠 수 있습니다", 403)
-            who = (self._me() or {}).get("user") or "local"
-            try:
-                res = save_prompt(b.get("id") or "", b.get("text") or "", b.get("base"), who,
-                                  scene=b.get("scene") or "")
-            except PR.ConflictError as e:
-                return self._err(str(e), 409)
-            except (ValueError, KeyError) as e:
-                return self._err(str(e).strip("'\""), 400)
-            return self._json(res)
-        if p == "/api/prompts/preview":
-            return self._json(run_prompt_tool("--preview", json.dumps(b.get("opts") or {})))
-        if p == "/api/prompts/trace":
-            return self._json(run_prompt_tool("--trace", json.dumps(b.get("opts") or {})))
         if p == "/api/label":
             name = b.get("labels") or Path(config.LABELS_JSON).name
             uuid = (b.get("uuid") or "").strip()
@@ -2191,27 +1913,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"saved": upsert_class(
                 scene, b.get("scenario") or "Dynamic object", cat,
                 b.get("old_name"))})
-
-        if p == "/api/autolabel":
-            # send: 미검수 오토라벨로 보낸다 / withdraw: 그 실행이 보낸 미검수 것을 거둔다.
-            # dry 면 세기만 한다 - 화면이 수를 보여 주고 확인을 받은 뒤 다시 부른다.
-            name = b.get("name") or ""
-            try:
-                d, ds, model = autolabel_target(name)
-                who = (self._me() or {}).get("user") or "local"
-                if b.get("action") == "withdraw":
-                    res = ds.withdraw_auto(name, who, bool(b.get("dry")))
-                else:
-                    res = ds.import_auto(read_result_rows(d), name, model, who,
-                                         bool(b.get("dry")))
-            except ValueError as e:
-                return self._err(str(e))
-            except RuntimeError as e:          # 클립 목록 준비 중
-                return self._err(str(e), 503)
-            if not b.get("dry"):
-                print(f"[autolabel] {who}: {b.get('action') or 'send'} {name} -> {ds.id} {res}",
-                      flush=True)
-            return self._json(dict(res, dataset=ds.id, summary=ds.auto_run_summary(name)))
 
         if p == "/api/job":
             if b.get("stop"):

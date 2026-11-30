@@ -16,9 +16,6 @@
     그대로인지
 를 확인한다. 저장 뒤의 조립 검사(실제 추론 환경에서 프롬프트를 만들어 보기)와
 실패 시 원복은 호출하는 쪽(gui_server)이 prompt_preview.py 로 한다.
-
-gui_server 와 같은 이유로 표준 라이브러리만 쓴다(프로젝트 모듈도 import 하지
-않는다 - 서버 프로세스에 올라간 옛 모듈이 아니라 지금 파일을 읽어야 한다).
 """
 from __future__ import annotations
 
