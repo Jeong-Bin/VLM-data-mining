@@ -95,7 +95,7 @@ ssh -p 1024 etri@10.254.92.108 "echo key-ok"
 | 항목 | 기본값 |
 |---|---|
 | 서버 | `etri@10.254.92.108` |
-| 서버의 코드 위치 | `/home/etri/Jeongbin/Nvidia-VLM` (`REMOTE_DIR`) |
+| 서버의 코드 위치 | `/home/etri/workplace/VLM-data-mining` (`REMOTE_DIR`) |
 | SSH 포트 | `1024` (이 서버는 22 가 아님) |
 | GUI 포트 | `8000` |
 | 영상 소스 | `local` (`nas` 로 바꾸면 NAS 청크 zip) |
@@ -132,7 +132,7 @@ RPORT=8001 ./gui-connect.sh               # 서버 포트만 바꾸기
 
 그래도 화면이 비면 터미널에 찍힌 내용을 먼저 읽는다. 직접 볼 때는:
 ```
-ssh -p 1024 etri@10.254.92.108 "tail -30 /home/etri/Jeongbin/Nvidia-VLM/gui.log"
+ssh -p 1024 etri@10.254.92.108 "tail -30 /home/etri/workplace/VLM-data-mining/gui.log"
 ```
 
 **터미널에 "NAS 가 마운트되어 있지 않습니다" 가 뜬다**
@@ -160,7 +160,7 @@ ssh -p 1024 etri@10.254.92.108 "pkill -f gui_server.py"
 sudo mount -t cifs //10.254.92.171/OPEN_DATASET /mnt/nas -o username=E2E_DATA,vers=3.0,uid=$(id -u),gid=$(id -g),cache=loose,nounix,serverino,iocharset=utf8
 
 # 2. GUI 서버 실행
-cd /home/etri/Jeongbin/Nvidia-VLM
+cd /home/etri/workplace/VLM-data-mining
 
 setsid nohup python3 gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
 ```
@@ -177,7 +177,7 @@ GUI 서버는 **인증이 없고**, `POST /api/job` 이 서버에서 학습/추�
 
 ## 아이디 찾기, 비밀번호 재설정
 **아이디 찾기**
-cd /home/etri/Jeongbin/Nvidia-VLM
+cd /home/etri/workplace/VLM-data-mining
 /home/etri/miniconda3/bin/python3 nas_labeling.py users
 
 **비밀번호 재설정**

@@ -14,7 +14,7 @@
 #   aggregate_clip.log         모델 출력 분포 (클래스/등급/난이도)
 #   run.log                    전체 로그
 set -u
-cd /home/etri/Jeongbin/Nvidia-VLM
+cd /home/etri/workplace/VLM-data-mining
 
 NSHARDS=8
 # 로컬 pav_sample 이 대상이다. NAS 를 보려면 --data nas 로 명시한다.

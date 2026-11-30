@@ -19,7 +19,7 @@ rem ===========================================================
 
 set "USER=etri"
 set "SERVER=10.254.92.108"
-set "REMOTE_DIR=/home/etri/Jeongbin/Nvidia-VLM"
+set "REMOTE_DIR=/home/etri/workplace/VLM-data-mining"
 rem 이 서버의 sshd 는 22 가 아니라 1024 를 쓴다.
 set "SSH_PORT=1024"
 set "RPORT=8000"

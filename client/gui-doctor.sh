@@ -24,7 +24,7 @@
 #     STATUS=FAIL      - 띄우지 못했다. 위에 이유가 적혀 있다.
 set -u
 
-REMOTE_DIR="${1:-/home/etri/Jeongbin/Nvidia-VLM}"
+REMOTE_DIR="${1:-/home/etri/workplace/VLM-data-mining}"
 RPORT="${2:-8000}"
 DATA="${3:-nas}"
 

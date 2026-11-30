@@ -17,7 +17,7 @@ set -euo pipefail
 
 USER_NAME="${USER_NAME:-etri}"
 SERVER="${SERVER:-${1:-10.254.92.108}}"
-REMOTE_DIR="${REMOTE_DIR:-/home/etri/Jeongbin/Nvidia-VLM}"
+REMOTE_DIR="${REMOTE_DIR:-/home/etri/workplace/VLM-data-mining}"
 SSH_PORT="${SSH_PORT:-1024}"          # 이 서버의 sshd 는 22 가 아니라 1024
 RPORT="${RPORT:-8000}"
 LPORT="${LPORT:-${2:-8000}}"

@@ -31,7 +31,7 @@
 #   같은 방식(라벨 있는 클립만 --only-uuids 로 골라 처리 + evaluate_labels.py)
 #   으로 evaluation.log 까지 남긴다.
 set -u
-cd /home/etri/Jeongbin/Nvidia-VLM
+cd /home/etri/workplace/VLM-data-mining
 
 PYBIN="/home/etri/miniconda3/envs/qwen38/bin/python3"
 MODEL="${MODEL:-Qwen/Qwen3.8-27B}"

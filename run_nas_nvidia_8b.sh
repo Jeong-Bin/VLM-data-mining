@@ -22,7 +22,7 @@
 #   viz/<uuid>/{clip.mp4,result.json}   edge-case 클립 시각화
 #   run_shard_N.log            샤드별 원본 로그
 set -u
-cd /home/etri/Jeongbin/Nvidia-VLM
+cd /home/etri/workplace/VLM-data-mining
 
 NSHARDS=8
 # 기본값은 config.py 가 단일 진실 공급원 - 미지정이면 플래그를 생략한다
