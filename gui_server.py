@@ -96,7 +96,8 @@ def inference_datasets() -> list[dict]:
         if Path(d["camera_dir"]) == Path(NAS_CAMERA_DIR):
             continue
         ds = NL.datasets.get(d["id"]) if NL else None
-        out.append({"id": d["id"], "name": d.get("name", d["id"]),
+        # 화면 이름. name 은 results/ 폴더 이름(clip_source.results_group)이라 그대로 둔다.
+        out.append({"id": d["id"], "name": d.get("display_name") or d.get("name", d["id"]),
                     "egomotion": bool(d["egomotion"]), "trajectory": bool(d["trajectory"]),
                     "clips": len(ds.order) if ds and ds.order is not None else None})
     return out
@@ -133,23 +134,30 @@ def list_scene_files() -> list[str]:
                   if is_v2_scene(p))
 
 
+def _version_key(name: str) -> list:
+    """파일 이름의 버전 순서 키. 숫자는 정수로 비교한다(2.10 > 2.9).
+
+    확장자를 떼고 비교해야 접미사가 붙은 쪽이 뒤로 간다:
+    test_label_333 < test_label_333_diff < test_label_333_diff2 < ..._diff3.
+    re.split 은 문자열/숫자가 번갈아 나오므로 같은 자리끼리는 타입이 같다.
+    """
+    parts = re.split(r"(\d+)", Path(name).stem)
+    return [int(p) if i % 2 else p for i, p in enumerate(parts)]
+
+
 def newest_of(names: list[str], fallback: str) -> str:
-    """목록에서 가장 최근에 수정된 파일. 없으면 fallback.
+    """목록에서 버전이 가장 높은 파일. 목록이 비면 fallback.
 
     config.py 의 기본값은 손으로 고치는 값이라, 새 라벨/분류 체계를 만들어도
     거기 반영되지 않아 GUI 가 옛 파일을 계속 고른다(실측: 파일은 333/2.2 인데
-    기본값은 230/2.0). 파일 이름의 숫자로 정렬하지 않는 이유는 규칙이
-    바뀌면(2.10, _E 같은) 바로 어긋나기 때문이다 - 수정 시각이 더 튼튼하다.
+    기본값은 230/2.0). 그래서 목록에서 직접 고른다.
+
+    수정 시각(mtime)으로 고르지 않는다. git clone/checkout 으로 받은 서버에서는
+    모든 파일의 mtime 이 받은 시각으로 같아져서, 이름순 첫 파일(가장 옛 버전:
+    scene_category_2.4, test_label_333)이 기본값이 됐다(103 서버, 20261201).
+    git 커밋 시각도 같은 커밋으로 들어온 파일끼리는 같아 쓸 수 없다.
     """
-    best, best_m = fallback, -1.0
-    for n in names:
-        try:
-            m = (ROOT / n).stat().st_mtime
-        except OSError:
-            continue
-        if m > best_m:
-            best, best_m = n, m
-    return best
+    return max(names, key=_version_key) if names else fallback
 
 
 def taxonomy_classes(scene_path: Path) -> list[dict]:
@@ -2016,6 +2024,8 @@ class Handler(BaseHTTPRequestHandler):
                 "default_scene": newest_of(_scenes, Path(config.SCENE_JSON).name),
                 "models": [{"id": k, **v} for k, v in MODELS.items()],
                 "nas_clips": nas_clip_count(),
+                # 로컬 샘플(pav_sample)이 이 서버에 있는가. 없으면 화면이 local 을 막는다.
+                "local_data": (ROOT / "pav_sample" / "camera").is_dir(),
                 "runs": [{
                     "name": rel_run_name(d),
                     "kind": run_kind(d),

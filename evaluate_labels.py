@@ -38,6 +38,7 @@ import argparse
 import glob
 import json
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -531,6 +532,52 @@ def log_run_config(run_dir, log):
     return cfg
 
 
+TIMING_NAMES = {"infer": "추론", "recheck": "2차 확인"}
+
+
+def _fmt_dur(sec: int) -> str:
+    h, rem = divmod(int(sec), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}시간 {m:02d}분 {s:02d}초" if h else f"{m}분 {s:02d}초"
+
+
+def log_run_timing(run_dir, log):
+    """<run-dir>/.run_timing 의 추론/2차 확인 시각과 걸린 시간을 찍는다.
+
+    run_labeled_8b.sh / run_nas_nvidia_8b.sh 가 "<kind>_start|end <epoch>" 줄을
+    덧붙인다. 이어받기나 --recheck-only 로 같은 종류가 여러 번 돌면 구간마다
+    한 줄씩 찍고 합계를 붙인다. 파일이 없으면(이 기능 이전 실행) 넘어간다.
+    """
+    path = Path(run_dir) / ".run_timing"
+    if not path.exists():
+        return
+    spans: dict[str, list] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            key, ts = line.split()
+            kind, edge = key.rsplit("_", 1)
+            ts = int(ts)
+        except ValueError:
+            continue
+        lst = spans.setdefault(kind, [])
+        if edge == "start":
+            lst.append([ts, None])
+        elif edge == "end" and lst and lst[-1][1] is None:
+            lst[-1][1] = ts
+    fmt = lambda t: datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+    for kind, lst in spans.items():
+        name = TIMING_NAMES.get(kind, kind)
+        for i, (a, b) in enumerate(lst):
+            tag = f"{name}" + (f" #{i + 1}" if len(lst) > 1 else "")
+            if b is None:
+                log(f"[time] {tag}: {fmt(a)} ~ (종료 기록 없음 - 중단됐거나 진행 중)")
+            else:
+                log(f"[time] {tag}: {fmt(a)} ~ {fmt(b)}  (소요 {_fmt_dur(b - a)})")
+        done = [b - a for a, b in lst if b is not None]
+        if len(done) > 1:
+            log(f"[time] {name} 합계: {_fmt_dur(sum(done))}")
+
+
 def _onoff(v):
     return "on" if v else "off" if v is not None else "?"
 
@@ -551,9 +598,13 @@ def _scores_onoff(key):
 
 # 샤드 로그에서 실패를 알아보는 표식. 파이썬 traceback 과, 죽지는 않았지만
 # 결과를 버린 경우(CUDA OOM 등)를 함께 잡는다.
+# "[error] " 는 edge_case_mining 이 시작 전에 멈출 때(SystemExit) 찍는 줄이다.
+# traceback 이 없어서 예전에는 "에러 표식이 없다"로 잘못 안내했다(20261201_110110:
+# --data local 인데 pav_sample 이 없어 "none of the requested uuids exist").
 ERROR_MARKERS = ("Traceback (most recent call last)",
                  "CUDA out of memory",
-                 "torch.OutOfMemoryError")
+                 "torch.OutOfMemoryError",
+                 "[error] ")
 
 
 def scan_shard_errors(run_dir, log, max_show=3):
@@ -649,7 +700,13 @@ def main():
         log(f"[ERROR] no clip_results*.csv in {run_dir}")
         log(f"[info] labels  : {args.labels}  ({len(labels)} clips)")
         log_run_config(run_dir, log)
-        if not scan_shard_errors(run_dir, log):
+        log_run_timing(run_dir, log)
+        failed = scan_shard_errors(run_dir, log)
+        if any("none of the requested uuids exist" in d for _, d in failed):
+            log("[hint] 추론할 데이터 위치(--data)에 이 라벨의 클립이 하나도 없다. "
+                "라벨과 다른 데이터셋을 골랐거나, 이 서버에 없는 데이터를 골랐다 "
+                "(예: pav_sample 이 없는 서버에서 local). run.log 의 --data 를 확인한다.")
+        if not failed:
             log("[ERROR] 샤드 로그에도 에러 표식이 없다 - 추론이 시작조차 "
                 "못했거나(설정/경로 문제) 외부에서 종료된 것으로 보인다 "
                 "(OOM kill 등은 로그를 남기지 않는다).")
@@ -659,6 +716,7 @@ def main():
     log(f"[info] labels  : {args.labels}  ({len(labels)} clips)")
     log(f"[info] results : {run_dir}  ({len(results)} clips)")
     run_cfg = log_run_config(run_dir, log)
+    log_run_timing(run_dir, log)
     if meta:
         log(f"[info] labeled_by={meta.get('labeled_by','?')} "
             f"date={meta.get('date','?')}")

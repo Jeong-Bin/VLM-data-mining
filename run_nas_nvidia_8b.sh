@@ -380,6 +380,9 @@ fi
   [ -n "${MEMO:-}" ] && echo "[info] memo        : $MEMO"
   echo
 
+  # 추론 시작/종료 시각 -> evaluation.log 의 "추론 시간" 줄 (evaluate_labels.py
+  # 가 읽는다). 이어받기는 줄을 덧붙여 구간마다 따로 남긴다.
+  echo "infer_start $(date +%s)" >> "${RUN_DIR}/.run_timing"
   pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
     # --gpus 는 nvidia-smi 번호다. CUDA 에는 그 GPU 의 UUID 로 넘긴다(gpu_dev) - 번호로
@@ -426,6 +429,7 @@ except Exception:
   echo
 
   wait
+  echo "infer_end $(date +%s)" >> "${RUN_DIR}/.run_timing"
   echo "[info] all shards done."
 
   # 샤드 CSV 를 clip_results_all.csv 로 합치고 원본은 지운다

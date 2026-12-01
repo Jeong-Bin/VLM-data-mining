@@ -570,7 +570,8 @@ class Dataset:
         self.id = cfg["id"]
         if not re.match(r"^[A-Za-z0-9_.-]+$", self.id):
             raise ValueError(f"데이터셋 id 에 쓸 수 없는 문자: {self.id}")
-        self.name = cfg.get("name", self.id)
+        # 화면 이름. name 은 결과 폴더 이름으로도 쓰이므로 화면용 display_name 을 따로 둔다.
+        self.name = cfg.get("display_name") or cfg.get("name", self.id)
         self.nas_path = cfg["nas_path"]
         self.view = cfg.get("view", "camera_front_wide_120fov")
         # mp4 프레임 속도. [NAS 라벨링]의 ←/→ 한 프레임 이동이 쓴다.

@@ -430,6 +430,42 @@ body.nl-resizing video{pointer-events:none}
 .nl-hist{max-height:320px;overflow:auto}
 kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
 button.primary kbd{color:#000}
+/* ---------- [도움말] 탭 ---------- */
+.hp{display:grid;grid-template-columns:210px minmax(0,1fr);gap:16px;align-items:start;max-width:1180px}
+.hp-toc{position:sticky;top:calc(var(--hdr-h,60px) + 12px);padding:10px 8px;font-size:13px}
+.hp-toc b{display:block;color:var(--muted);font-size:11px;font-weight:600;margin:10px 8px 4px;letter-spacing:.04em}
+.hp-toc b:first-child{margin-top:0}
+.hp-toc a{display:block;padding:4px 8px;border-radius:5px;color:var(--fg);text-decoration:none;border-left:2px solid transparent}
+.hp-toc a:hover{background:var(--panel2)}
+.hp-toc a.on{color:var(--accent);border-left-color:var(--accent);background:var(--panel2)}
+.hp-sec{scroll-margin-top:calc(var(--hdr-h,60px) + 12px);padding:16px 18px}
+.hp-sec > header{all:unset;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.hp-sec h2{margin:0;font-size:17px}
+.hp-where{font-size:12px;color:var(--muted)}
+.hp-go{margin-left:auto;font-size:12px}
+.hp-lead{margin:2px 0 12px;line-height:1.65;color:var(--fg)}
+.hp-sec h3{font-size:13px;color:var(--muted);margin:16px 0 6px;font-weight:600}
+.hp-tbl{width:100%;border-collapse:collapse;font-size:13px;line-height:1.6;table-layout:fixed}
+.hp-tbl th,.hp-tbl td{text-align:left;vertical-align:top;padding:7px 10px;border-top:1px solid var(--line);border-bottom:none;white-space:normal;overflow-wrap:anywhere}
+.hp-tbl tr:first-child td{border-top:none}
+.hp-tbl td:first-child{width:190px;font-weight:600;white-space:nowrap}
+.hp-tbl td:first-child small{display:block;font-weight:400;color:var(--muted);white-space:normal}
+.hp-tbl tr:nth-child(even) td{background:rgba(255,255,255,.018)}
+.hp-flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 4px}
+.hp-flow .lbl{width:120px;color:var(--muted);font-size:12px}
+.hp-step{border:1px solid var(--line);background:var(--panel2);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer}
+.hp-step:hover{border-color:var(--accent);color:var(--accent)}
+.hp-arr{color:var(--muted)}
+.hp-note{border-left:3px solid var(--warn);background:rgba(210,153,34,.07);padding:8px 12px;border-radius:0 6px 6px 0;margin:12px 0 0;font-size:13px;line-height:1.6}
+.hp-tip{border-left-color:var(--accent);background:rgba(91,156,255,.07)}
+.hp-terms{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.hp-terms div{border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px;line-height:1.55;background:var(--panel2)}
+.hp-terms b{display:block;color:var(--accent);margin-bottom:2px}
+.hp-badge{font-size:10.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--muted);margin-left:4px;font-weight:400}
+.hp-sec code{font:12px ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+@media (max-width:900px){.hp{grid-template-columns:1fr}.hp-toc{position:static}}
+/* 라벨러 화면: 관리자 탭 설명은 숨긴다 */
+.labeler #tab-help [data-full]{display:none}
 </style>
 </head>
 <body>
@@ -471,6 +507,8 @@ button.primary kbd{color:#000}
     <button data-group="nasdata" title="NAS 원본 데이터셋(청크 zip, NavSim)으로 하는 작업">NAS 원본 데이터</button>
     <span class="navsep">|</span>
     <button data-tab="single">단일 클립 추론</button>
+    <span class="navsep">|</span>
+    <button data-tab="help">도움말</button>
   </nav>
   <div class="hdr-right">
     <span id="hdr" class="muted"></span>
@@ -510,7 +548,7 @@ button.primary kbd{color:#000}
 <section id="tab-eval">
   <div class="panel">
     <div class="row">
-      <label>평과 결과
+      <label>평가 결과
         <select id="ev-run" style="min-width:340px"></select></label>
       <label>정답 라벨
         <select id="ev-labels"></select></label>
@@ -754,9 +792,9 @@ button.primary kbd{color:#000}
         <option value="vertical">세로 (영상 아래)</option>
         <option value="horizontal">가로 (영상 오른쪽)</option></select></label>
       <label title="프레임을 어디서 읽을지. nas 는 NAS 청크 zip 을 압축 해제 없이 직접 읽는다">
-        데이터<select id="r-data">
-        <option value="local">local (pav_sample)</option>
-        <option value="nas">nas (NAS 청크 zip)</option></select></label>
+        추론할 데이터 위치<select id="r-data">
+        <option value="local">NVIDIA pav_sample (local)</option>
+        <option value="nas">NVIDIA_DATASET 20260901 (NAS)</option></select></label>
       <label class="chk" title="날씨 4축(조도/강수/노면/대기가림)을 0~4 로 함께 매긴다">
         <input type="checkbox" id="r-difficulty" checked> 날씨 4축 켜기</label>
       <label class="chk" title="날씨 4축만 추론한다. edge-case 탐지(VERDICT/CLASSES)와 클래스 점수를 전부 빼고, 프롬프트를 날씨 전용으로 바꾼다.">
@@ -1055,6 +1093,282 @@ button.primary kbd{color:#000}
   </div>
 </section>
 
+<!-- ============ 도움말 ============ -->
+<!-- 각 탭과 옵션의 짧은 설명. 탭이나 옵션을 바꾸면 여기도 함께 고친다.
+     data-full 이 붙은 절은 관리자 화면에만 있는 탭이라 라벨러 화면에서는 숨긴다. -->
+<section id="tab-help" class="hide">
+<div class="hp">
+  <div class="panel hp-toc" id="hp-toc">
+    <b>시작</b>
+    <a href="#hp-overview">한눈에 보기</a>
+    <a href="#hp-terms" data-full>용어</a>
+    <b data-full>공통</b>
+    <a href="#hp-scene" data-full>클래스 정의</a>
+    <a href="#hp-prompt" data-full>프롬프트</a>
+    <a href="#hp-common" data-full>추론 옵션 (공통)</a>
+    <b data-full>로컬 서버 샘플 데이터</b>
+    <a href="#hp-run" data-full>샘플 추론&amp;평가</a>
+    <a href="#hp-eval" data-full>샘플 추론 결과</a>
+    <a href="#hp-search" data-full>샘플 씬 검색</a>
+    <b>NAS 원본 데이터</b>
+    <a href="#hp-nlabel">NAS / 샘플 라벨링</a>
+    <a href="#hp-nas" data-full>NAS 추론&amp;오토라벨링</a>
+    <a href="#hp-agg" data-full>NAS 추론 결과</a>
+    <a href="#hp-nsearch" data-full>NAS 씬 검색</a>
+    <b data-full>기타</b>
+    <a href="#hp-single" data-full>단일 클립 추론</a>
+  </div>
+
+  <div>
+  <!-- 한눈에 보기 -->
+  <div class="panel hp-sec" id="hp-overview">
+    <header><h2>한눈에 보기</h2></header>
+    <p class="hp-lead">주행 영상 클립을 VLM(Qwen3-VL)에 보여 주고, 평범하지 않은 장면(edge case)을
+      찾아 <b>클래스</b>와 <b>점수</b>를 매기는 도구입니다. 사람이 단 정답 라벨과 비교해 모델 성능을 재고,
+      NAS 의 대용량 원본 데이터에서 장면을 골라냅니다.</p>
+    <div data-full>
+      <h3>모델을 개선할 때</h3>
+      <div class="hp-flow">
+        <span class="hp-step" data-go="scene">클래스 정의</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="prompt">프롬프트</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="run">샘플 추론&amp;평가</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="eval">샘플 추론 결과</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="search">샘플 씬 검색</span>
+      </div>
+      <h3>NAS 데이터에서 장면을 찾을 때</h3>
+      <div class="hp-flow">
+        <span class="hp-step" data-go="nas">NAS 추론&amp;오토라벨링</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="agg">NAS 추론 결과</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="nlabel">NAS 라벨링 (검수)</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="nsearch">NAS 씬 검색</span>
+      </div>
+    </div>
+    <h3>라벨링할 때</h3>
+    <div class="hp-flow">
+      <span class="hp-step" data-go="nlabel">NAS 라벨링</span>
+      <span class="muted" style="font-size:13px">에서 클립을 열고 → 영상을 보며 클래스·점수·날씨를 고르고 → <kbd>Ctrl+Enter</kbd> 로 저장 후 다음 클립</span>
+    </div>
+    <p class="hp-note hp-tip">옵션 이름에 마우스를 올리면 더 자세한 설명이 뜨는 곳이 많습니다.
+      각 절 제목 오른쪽의 <b>[탭 열기]</b>를 누르면 그 탭으로 바로 갑니다.</p>
+  </div>
+
+  <!-- 용어 -->
+  <div class="panel hp-sec" id="hp-terms" data-full>
+    <header><h2>용어</h2></header>
+    <div class="hp-terms">
+      <div><b>클립 / uuid</b>짧은 주행 영상 한 개. uuid 는 클립의 고유 이름입니다.</div>
+      <div><b>Special / Normal</b>클래스가 하나라도 붙으면 Special(edge case), 없으면 Normal.</div>
+      <div><b>클래스 · 상위 클래스</b>edge case 의 종류. 상위 클래스는 Dynamic object(움직이는 대상)와 Driving environment(주행 환경) 두 묶음입니다.</div>
+      <div><b>점수 (0~4)</b>클래스마다 얼마나 위험·희귀한지. 0 은 없음, 4 가 가장 심함.</div>
+      <div><b>날씨 4축</b>조도 · 강수 · 노면 · 대기 가림을 각각 0~4 로 매긴 값.</div>
+      <div><b>분류 체계 (scene_category_*.json)</b>클래스 목록과 설명을 담은 파일. 버전이 높을수록 최신.</div>
+      <div><b>정답 라벨 (test_label_*.json)</b>사람이 단 정답. 추론 결과를 이 파일과 비교해 채점합니다.</div>
+      <div><b>TP / FP / FN</b>맞힘 / 없는 걸 있다고 함(오탐) / 있는 걸 놓침.</div>
+      <div><b>P / R / F1</b>정밀도(예측 중 맞은 비율) / 재현율(정답 중 찾은 비율) / 둘의 조화 평균.</div>
+      <div><b>egomotion</b>자차의 속도 · 가속 · 조향 기록. 켜면 모델에 자차 움직임을 글로 알려 줍니다.</div>
+      <div><b>샤드</b>작업을 GPU 수만큼 나눈 조각. GPU 한 장이 샤드 하나를 맡아 동시에 돕니다.</div>
+      <div><b>2차 확인 (recheck)</b>1차에서 놓쳤을 만한 클래스를 다시 물어보는 단계. 샘플 추론&amp;평가에서 자동으로 돕니다.</div>
+      <div><b>오토라벨</b>모델 답을 라벨 양식으로 넣어 둔 것. 사람이 검수(저장)해야 정답이 됩니다.</div>
+    </div>
+  </div>
+
+  <!-- 클래스 정의 -->
+  <div class="panel hp-sec" id="hp-scene" data-full>
+    <header><h2>클래스 정의</h2><button class="hp-go" data-go="scene">탭 열기</button></header>
+    <p class="hp-lead">모델이 찾을 클래스 목록(분류 체계 파일)을 보고 고칩니다.</p>
+    <table class="hp-tbl">
+      <tr><td>분류 체계 파일</td><td>고칠 <code>scene_category_*.json</code> 을 고릅니다. 맨 위가 최신 버전입니다.</td></tr>
+      <tr><td>새 클래스</td><td>빈 편집 칸을 엽니다. 이름과 문장을 채우고 [저장]하면 파일에 추가됩니다.</td></tr>
+      <tr><td>클래스 목록</td><td>행을 누르면 오른쪽 편집 칸에 그 클래스가 열립니다.</td></tr>
+      <tr><td>시나리오</td><td>상위 클래스 이름 (Dynamic object / Driving environment).</td></tr>
+      <tr><td>이름</td><td>클래스 이름. 정답 라벨이 이 이름으로 클래스를 찾으므로, 바꾸면 기존 라벨과 맞지 않게 됩니다.</td></tr>
+      <tr><td>Templates</td><td>프롬프트의 클래스 설명에 <b>실제로 들어가는</b> 예시 문장. 한 줄에 하나.</td></tr>
+      <tr><td>Template Candidates</td><td>후보 문장. Templates 가 비어 있을 때만 대신 쓰입니다.</td></tr>
+    </table>
+    <p class="hp-note">저장하면 서버의 원본 파일이 바로 바뀌고, 그 파일을 고른 다음 추론부터 적용됩니다.</p>
+  </div>
+
+  <!-- 프롬프트 -->
+  <div class="panel hp-sec" id="hp-prompt" data-full>
+    <header><h2>프롬프트</h2><button class="hp-go" data-go="prompt">탭 열기</button></header>
+    <p class="hp-lead">모델에 실제로 들어가는 프롬프트 전문을 보고, 문장 단위로 고칩니다.</p>
+    <table class="hp-tbl">
+      <tr><td>어느 설정의 프롬프트</td><td>지난 실행의 설정을 고르면 그때와 같은 조합의 프롬프트를 조립해 보여 줍니다.</td></tr>
+      <tr><td>질문</td><td><b>1차 질문</b>: 기본 질문 · <b>위험 구간 이어 묻기</b>: 위험 구간을 followup 으로 물을 때의 두 번째 질문 · <b>2차 확인</b>: recheck 질문 (클래스를 함께 고름).</td></tr>
+      <tr><td>설정 자세히 ▾</td><td>분류 체계 · egomotion · 날씨 등 옵션을 직접 켜고 끄며 프롬프트가 어떻게 바뀌는지 봅니다. 옵션 뜻은 <a href="#hp-common">추론 옵션</a> 참고.</td></tr>
+      <tr><td>다시 조립</td><td>원본 파일을 다시 읽어 화면을 새로 그립니다.</td></tr>
+      <tr><td>문장 누르기</td><td>오른쪽에 그 문장의 원문이 열립니다. <b>밑줄</b>은 분류 체계 파일, <b>회색</b>은 코드가 만드는 부분(못 고침), <b>기울임</b>은 클립마다 바뀌는 부분입니다.</td></tr>
+      <tr><td>저장 <kbd>Ctrl+S</kbd></td><td>원본 파일에 씁니다. 조립에 실패하면 자동으로 되돌립니다.</td></tr>
+      <tr><td>커밋된 문장 · 변경 이력</td><td>git 에 마지막으로 커밋된 문장을 불러오거나, 지금까지 고친 기록을 봅니다.</td></tr>
+    </table>
+    <p class="hp-note">프롬프트를 고치면 그 전에 시작한 실행은 이어받기(resume)를 할 수 없습니다.</p>
+  </div>
+
+  <!-- 공통 추론 옵션 -->
+  <div class="panel hp-sec" id="hp-common" data-full>
+    <header><h2>추론 옵션 (공통)</h2>
+      <span class="hp-where">샘플 추론&amp;평가 · NAS 추론&amp;오토라벨링 · 단일 클립 추론에 같이 있는 옵션</span></header>
+    <table class="hp-tbl">
+      <tr><td>모델</td><td>추론에 쓸 VLM. 8B 는 GPU 한 장에 하나씩, 27B 는 여러 장에 나눠 올립니다.</td></tr>
+      <tr><td>분류 체계</td><td>찾을 클래스 목록 파일. 기본값은 최신 버전입니다.</td></tr>
+      <tr><td>egomotion</td><td>자차 속도·가속·조향을 글로 함께 알려 줍니다. 자차 행동 판단이 좋아집니다.</td></tr>
+      <tr><td>시각화 mp4</td><td>결과를 영상 위에 그린 mp4 를 만듭니다. <b>클래스별 N</b>은 클래스마다 앞의 N개만 만듭니다(시간 절약).</td></tr>
+      <tr><td>시각화 배치</td><td>결과 패널을 영상 <b>아래(세로)</b>에 둘지 <b>오른쪽(가로)</b>에 둘지.</td></tr>
+      <tr><td>날씨 4축 켜기</td><td>조도·강수·노면·대기 가림을 0~4 로 함께 매깁니다.</td></tr>
+      <tr><td>날씨만 추론</td><td>edge case 탐지는 빼고 날씨 4축만 매깁니다. 프롬프트가 날씨 전용으로 바뀝니다.</td></tr>
+      <tr><td>비/눈/안개 태그</td><td>날씨 답 끝에 rain / snow / fog 태그를 함께 받습니다.</td></tr>
+      <tr><td>Unknown 클래스 찾기</td><td>목록에 없는 이상한 대상·환경도 "Unknown" 으로 잡게 합니다. 정답에 Unknown 이 없으면 오탐으로 셉니다.</td></tr>
+      <tr><td>상위 클래스</td><td>All 이 아니면 그 상위 클래스의 클래스만 찾고, 채점도 그 범위로만 합니다.</td></tr>
+      <tr><td>위험 구간</td><td>클래스별로 위험한 시간 구간을 받아 시각화 재생 바에 색 띠로 그립니다.
+        <b>inline</b>: 1차 답에 함께 받음 · <b>followup</b>: 1차 답 뒤에 이어 물음(1차 결과는 그대로, 클립당 약 1초 추가) · <b>끔</b>.</td></tr>
+      <tr><td>어텐션 히트맵</td><td>모델이 영상의 어디를 봤는지 히트맵으로 그립니다. 약 16% 느려집니다. "어디를 봤나"이지 "그래서 판단했나"는 아닙니다.</td></tr>
+      <tr><td>GPU 번호</td><td>쓸 GPU 를 쉼표로 적거나 옆 버튼으로 고릅니다. 버튼 숫자는 지금 쓰는 메모리 / 전체(GB)와 사용률입니다.</td></tr>
+      <tr><td>메모</td><td>이 실행이 무엇을 시험하는지 적어 둡니다. 결과 폴더 이름과 로그에 남습니다.</td></tr>
+    </table>
+  </div>
+
+  <!-- 샘플 추론&평가 -->
+  <div class="panel hp-sec" id="hp-run" data-full>
+    <header><h2>샘플 추론&amp;평가</h2><span class="hp-where">로컬 서버 샘플 데이터</span>
+      <button class="hp-go" data-go="run">탭 열기</button></header>
+    <p class="hp-lead">정답 라벨 파일에 든 클립(예: 333개)을 추론하고 바로 채점합니다.
+      프롬프트나 옵션을 바꿨을 때 성능이 좋아졌는지 확인하는 용도입니다.</p>
+    <table class="hp-tbl">
+      <tr><td>정답 라벨(평가 대상)</td><td>추론하고 채점할 클립 목록이자 정답. 기본값은 최신 파일입니다.</td></tr>
+      <tr><td>추론할 데이터 위치</td><td>영상을 어디서 읽을지. 서버에 없는 위치는 "이 서버에 없음"으로 막혀 있습니다.</td></tr>
+      <tr><td>실행</td><td>작업을 시작합니다. 창을 닫아도 서버에서 계속 돕니다.</td></tr>
+      <tr><td>작업 목록</td><td>진행 중이거나 끝난 작업과 진행률, 로그를 봅니다.</td></tr>
+    </table>
+    <p class="hp-note hp-tip">끝나면 2차 확인과 채점까지 자동으로 하고, 결과는 [샘플 추론 결과]에서 봅니다.
+      걸린 시간은 <code>evaluation.log</code> 머리 부분에 남습니다. 나머지 옵션은 <a href="#hp-common">추론 옵션 (공통)</a> 참고.</p>
+  </div>
+
+  <!-- 샘플 추론 결과 -->
+  <div class="panel hp-sec" id="hp-eval" data-full>
+    <header><h2>샘플 추론 결과</h2><span class="hp-where">로컬 서버 샘플 데이터</span>
+      <button class="hp-go" data-go="eval">탭 열기</button></header>
+    <p class="hp-lead">끝난 실행의 채점 결과를 봅니다.</p>
+    <table class="hp-tbl">
+      <tr><td>평가 결과</td><td>볼 실행 폴더를 고르고 [불러오기]를 누릅니다.</td></tr>
+      <tr><td>정답 라벨</td><td>채점 기준 라벨. 다른 버전의 라벨로 다시 채점해 볼 수 있습니다.</td></tr>
+      <tr><td>evaluation.log 원문</td><td>채점 로그 전체(설정, 걸린 시간, 클래스별 표)를 그대로 봅니다.</td></tr>
+      <tr><td>1) Verdict</td><td>Special / Normal 판정을 얼마나 맞혔는지.</td></tr>
+      <tr><td>2) 클래스별 성능</td><td>클래스마다 P / R / F1. 행을 누르면 그 클래스의 TP / FP / FN 클립 목록과 시각화 영상이 열립니다.
+        정답이 3건 미만인 클래스는 <b>*</b> 로 표시합니다(숫자가 크게 흔들림).</td></tr>
+    </table>
+  </div>
+
+  <!-- 샘플 씬 검색 -->
+  <div class="panel hp-sec" id="hp-search" data-full>
+    <header><h2>샘플 씬 검색</h2><span class="hp-where">로컬 서버 샘플 데이터</span>
+      <button class="hp-go" data-go="search">탭 열기</button></header>
+    <p class="hp-lead">정답 라벨과(고르면) 실행 결과를 조건으로 걸러 클립을 찾습니다.</p>
+    <table class="hp-tbl">
+      <tr><td>정답 라벨 · 대조할 실행</td><td>찾을 라벨 파일과, 함께 비교할 실행(선택).</td></tr>
+      <tr><td>uuid · note 포함</td><td>uuid 일부나 라벨의 note 글자로 찾습니다.</td></tr>
+      <tr><td>Special 여부</td><td>Special 만 / Normal 만 보기.</td></tr>
+      <tr><td>오류 유형</td><td>FP / FN / TP 가 있는 클립만. 대조할 실행을 골라야 합니다.</td></tr>
+      <tr><td>점수(최대) · 날씨</td><td><b>GT</b>(정답)과 <b>Pred</b>(예측) 쪽을 따로 범위로 거릅니다.</td></tr>
+      <tr><td>클래스 조건</td><td>고른 클래스를 하나라도 포함 / 모두 포함 / 모두 제외.</td></tr>
+      <tr><td>CSV로 저장</td><td>검색 결과를 표 파일로 내려받습니다.</td></tr>
+    </table>
+  </div>
+
+  <!-- 라벨링 -->
+  <div class="panel hp-sec" id="hp-nlabel">
+    <header><h2>NAS 라벨링 / 샘플 라벨링</h2>
+      <button class="hp-go" data-go="nlabel">탭 열기</button></header>
+    <p class="hp-lead">클립 영상을 하나씩 보며 정답 라벨을 답니다. 두 탭은 화면이 같고 데이터만 다릅니다
+      (NAS 라벨링: NAS 원본 데이터셋, 샘플 라벨링: 로컬 샘플). 저장할 때마다 계정과 시각이 이력에 남고,
+      여러 명이 동시에 작업해도 남이 보고 있는 클립은 <b>✎ 이름</b>으로 표시됩니다.</p>
+    <h3>목록 (왼쪽)</h3>
+    <table class="hp-tbl">
+      <tr><td>데이터셋</td><td>라벨링할 데이터셋.</td></tr>
+      <tr><td>상태</td><td>미라벨 / 전체 / 라벨 완료 / 내가 라벨한 / 작업 중(남이 열어 둔) / 오토라벨(미검수).</td></tr>
+      <tr><td>할당 · 라벨러</td><td>나에게 할당된 클립, 미할당 클립, 특정 라벨러가 단 클립만 보기.</td></tr>
+      <tr><td>정렬 · 청크</td><td>청크 순 / 최근 수정 순. 청크 번호로 바로 이동.</td></tr>
+      <tr><td>egomotion 있는 클립만</td><td>자차 움직임 기록이 있는 클립만 목록과 이동에 나옵니다.</td></tr>
+      <tr><td>클립 분배 <small>관리자</small></td><td>라벨러마다 작업할 청크를 나눠 줍니다. 라벨러에게는 [분배 현황]으로 보입니다.</td></tr>
+    </table>
+    <h3>라벨 (오른쪽)</h3>
+    <table class="hp-tbl">
+      <tr><td>클래스 점수</td><td>영상에 나온 클래스만 1~4 를 누릅니다. 0 은 없음. 버튼에 마우스를 올리면 기준표가 보입니다.</td></tr>
+      <tr><td>묶음 점수</td><td>상위 클래스 점수. 클래스 점수의 최댓값이 자동으로 들어가며, 직접 바꿀 수 있습니다.</td></tr>
+      <tr><td>비 / 눈 / 안개</td><td>해당하는 것을 누릅니다(여러 개 가능).</td></tr>
+      <tr><td>날씨 4축</td><td>조도 · 강수 · 노면 · 대기 가림을 0~4 로.</td></tr>
+      <tr><td>note</td><td>특이사항 메모.</td></tr>
+      <tr><td>평가 기준</td><td>점수 기준표를 옆에 펼쳐 둡니다. 한국어 / English 전환.</td></tr>
+      <tr><td>되돌리기 · 라벨 삭제</td><td>저장 전 상태로 되돌리기 / 이 클립의 라벨을 지우기.</td></tr>
+    </table>
+    <h3>단축키</h3>
+    <table class="hp-tbl">
+      <tr><td><kbd>Ctrl+S</kbd></td><td>저장</td></tr>
+      <tr><td><kbd>Ctrl+Enter</kbd></td><td>저장하고 다음 미라벨 클립 열기</td></tr>
+      <tr><td><kbd>Space</kbd></td><td>영상 재생 / 멈춤</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>한 프레임씩 이동</td></tr>
+    </table>
+    <p class="hp-note"><b>오토라벨</b>은 모델이 미리 채워 둔 값입니다. 확인하고 고친 뒤 저장해야 정답 라벨이 됩니다.
+      저장하지 않으면 정답에 들어가지 않습니다.</p>
+  </div>
+
+  <!-- NAS 추론&오토라벨링 -->
+  <div class="panel hp-sec" id="hp-nas" data-full>
+    <header><h2>NAS 추론&amp;오토라벨링</h2><span class="hp-where">NAS 원본 데이터</span>
+      <button class="hp-go" data-go="nas">탭 열기</button></header>
+    <p class="hp-lead">NAS 의 원본 데이터를 압축을 풀지 않고 직접 읽어 추론합니다. 정답이 없으므로 채점 대신
+      모델이 낸 결과의 분포를 냅니다. 결과는 오토라벨로 보내 라벨링을 돕는 데 씁니다.</p>
+    <table class="hp-tbl">
+      <tr><td>데이터</td><td>추론할 데이터셋.</td></tr>
+      <tr><td>추론 범위</td><td><b>전체</b>: 데이터셋 전부 · <b>라벨링 완료</b>: [NAS 라벨링]에서 저장된 클립 · <b>Special만</b>: 그중 클래스가 있는 클립.
+        뒤의 둘은 끝나면 그 라벨로 채점도 합니다.</td></tr>
+      <tr><td>클립 수 제한</td><td>앞에서부터 몇 개만 돌릴지. 비우면 범위 전체.</td></tr>
+    </table>
+    <p class="hp-note hp-tip">나머지 옵션은 <a href="#hp-common">추론 옵션 (공통)</a> 참고. 전체 데이터셋은 수십만 클립이라 아주 오래 걸리니
+      처음에는 클립 수 제한으로 작게 시험해 보세요.</p>
+  </div>
+
+  <!-- NAS 추론 결과 -->
+  <div class="panel hp-sec" id="hp-agg" data-full>
+    <header><h2>NAS 추론 결과</h2><span class="hp-where">NAS 원본 데이터</span>
+      <button class="hp-go" data-go="agg">탭 열기</button></header>
+    <p class="hp-lead">NAS 추론 실행의 결과 분포(Special 비율, 클래스 빈도, 날씨 요약)를 봅니다.</p>
+    <table class="hp-tbl">
+      <tr><td>실행</td><td>볼 실행을 고르고 [불러오기].</td></tr>
+      <tr><td>오토라벨로 보내기</td><td>사람 라벨이 없는 클립에 이 실행의 모델 답을 <b>미검수 오토라벨</b>로 넣습니다. [NAS 라벨링]에서 검수해야 정답이 됩니다.</td></tr>
+      <tr><td>미검수 N개 거두기</td><td>이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 회수합니다. 검수한 라벨은 그대로입니다.</td></tr>
+    </table>
+  </div>
+
+  <!-- NAS 씬 검색 -->
+  <div class="panel hp-sec" id="hp-nsearch" data-full>
+    <header><h2>NAS 씬 검색</h2><span class="hp-where">NAS 원본 데이터</span>
+      <button class="hp-go" data-go="nsearch">탭 열기</button></header>
+    <p class="hp-lead">NAS 추론 결과를 <b>모델 예측</b> 기준으로 검색합니다. 행을 누르면 NAS 원본 영상이 재생됩니다.</p>
+    <table class="hp-tbl">
+      <tr><td>실행</td><td>검색할 NAS 추론 실행.</td></tr>
+      <tr><td>uuid · 본문 포함</td><td>uuid 일부, 또는 모델이 쓴 설명(observation, 근거) 안의 단어로 찾습니다. 예: <code>pedestrian</code></td></tr>
+      <tr><td>Special 여부 · 점수 · 날씨</td><td>예측 기준으로 거릅니다.</td></tr>
+      <tr><td>클래스 조건</td><td>고른 클래스를 하나라도 포함 / 모두 포함 / 모두 제외.</td></tr>
+      <tr><td>CSV로 저장</td><td>검색 결과를 표 파일로 내려받습니다.</td></tr>
+    </table>
+  </div>
+
+  <!-- 단일 클립 추론 -->
+  <div class="panel hp-sec" id="hp-single" data-full>
+    <header><h2>단일 클립 추론</h2><button class="hp-go" data-go="single">탭 열기</button></header>
+    <p class="hp-lead">uuid 를 아는 클립 하나만 추론하고 시각화 영상을 바로 봅니다. 모델 로딩을 포함해 2~4분 걸립니다.
+      옵션을 바꿔 가며 한 장면을 빠르게 확인할 때 씁니다.</p>
+    <table class="hp-tbl">
+      <tr><td>클립 uuid</td><td>추론할 클립의 uuid 전체.</td></tr>
+      <tr><td>데이터 소스</td><td>클립을 읽을 위치(NAS / 로컬 샘플).</td></tr>
+      <tr><td>정답 라벨(평가 대상)</td><td>이 클립을 채점하고 시각화에 정답을 함께 그릴 라벨 파일. <b>✓</b> 는 이 클립이 들어 있는 파일, <b>(자동)</b>은 알맞은 파일을 알아서 고릅니다.</td></tr>
+    </table>
+    <p class="hp-note hp-tip">나머지 옵션은 <a href="#hp-common">추론 옵션 (공통)</a> 참고.</p>
+  </div>
+  </div>
+</div>
+</section>
+
 </main>
 <div id="modal"></div>
 <script>
@@ -1079,6 +1393,23 @@ function toast(msg, ms = 2600) {
   d.className = 'toast'; d.textContent = msg;
   document.body.appendChild(d); setTimeout(() => d.remove(), ms);
 }
+/* 파일 이름 버전 내림차순(최신이 위). gui_server.py 의 _version_key 와 같은 규칙:
+   확장자를 떼고 숫자는 정수로 비교한다(2.10 > 2.9, _diff < _diff2 < _diff3).
+   nas_labels/<id>/labels.json 처럼 버전이 없는 [NAS 라벨링] 결과는 test_label_* 묶음
+   아래에 원래 순서대로 둔다. */
+function newestFirst(names) {
+  const key = n => n.split('/').pop().replace(/\.[^.]*$/, '').split(/(\d+)/)
+    .map((p, i) => i % 2 ? Number(p) : p);
+  const cmp = (a, b) => {
+    const x = key(a), y = key(b);
+    for (let i = 0; i < Math.min(x.length, y.length); i++)
+      if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+    return x.length - y.length;
+  };
+  const nl = names.filter(n => n.startsWith('nas_labels/'));
+  return [...names.filter(n => !n.startsWith('nas_labels/')).sort((a, b) => cmp(b, a)), ...nl];
+}
+
 function opts(sel, arr, val) {
   sel.innerHTML = arr.map(a => {
     const [v, t] = Array.isArray(a) ? a : [a, a];
@@ -1105,7 +1436,9 @@ function showTab(name, opt) {
   const sub = btn.closest('.subnav'), group = sub ? sub.dataset.group : null;
   $$('nav button[data-tab]').forEach(x => x.classList.toggle('on', x === btn));
   $$('#topnav button[data-group]').forEach(x => x.classList.toggle('on', x.dataset.group === group));
-  $$('.subnav').forEach(n => n.classList.toggle('hide', n.dataset.group !== group));
+  // 라벨러 화면은 [NAS 라벨링] 버튼이 하위 탭 줄에 있다 - [도움말]로 가도 그 줄을 남긴다.
+  const keep = document.body.classList.contains('labeler') ? 'nasdata' : null;
+  $$('.subnav').forEach(n => n.classList.toggle('hide', n.dataset.group !== group && n.dataset.group !== keep));
   if (group) { try { localStorage.setItem(GROUP_KEY + group, name); } catch (e) {} }
   $$('main > section').forEach(s =>
     s.classList.toggle('hide', s.id !== 'tab-' + name));
@@ -1123,6 +1456,25 @@ function showTab(name, opt) {
 }
 
 $$('nav button[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+/* ---------- [도움말] ----------
+   [탭 열기] / 흐름 칩: 그 탭으로 이동. 목차: 지금 보이는 절을 강조한다. */
+$$('#tab-help [data-go]').forEach(b => b.onclick = () => {
+  const btn = $$('nav button[data-tab]').find(x => x.dataset.tab === b.dataset.go);
+  if (btn && !btn.classList.contains('hide')) btn.click();
+});
+$$('#tab-help a[href^="#hp-"]').forEach(a => a.onclick = ev => {
+  ev.preventDefault();
+  const t = $(a.getAttribute('href'));
+  if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+{
+  const toc = $$('#hp-toc a');
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    toc.forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + e.target.id));
+  }), { rootMargin: '-20% 0px -70% 0px' });
+  $$('#tab-help .hp-sec').forEach(s => io.observe(s));
+}
 // 묶음 버튼: 그 묶음에서 마지막으로 연 하위 탭(없으면 첫 탭)을 연다. 하위 탭 버튼을
 // 누른 것처럼 click 한다 - 탭마다 click 에 걸어 둔 시작 처리([NAS 라벨링])가 돈다.
 $$('#topnav button[data-group]').forEach(b => b.onclick = () => {
@@ -1211,8 +1563,10 @@ async function boot() {
   $('#sp-diffrow').insertAdjacentHTML('beforeend', diffInputs('sp'));
   $('#ns-diffrow').insertAdjacentHTML('beforeend', diffInputs('ns'));
   // 채점 쪽은 [NAS 라벨링] 결과도 고를 수 있다. 라벨 편집은 고쳐도 되는 파일만 준다.
-  for (const s of ['#ev-labels', '#s-labels', '#r-labels'])
+  for (const s of ['#ev-labels', '#s-labels'])
     opts($(s), BOOT.eval_labels || BOOT.labels, BOOT.default_labels);
+  // [샘플 추론&평가]는 최신 파일이 드롭다운 맨 위에 오게 한다.
+  opts($('#r-labels'), newestFirst(BOOT.eval_labels || BOOT.labels), BOOT.default_labels);
   opts($('#sg-labels'), [['', '(자동)'], ...(BOOT.eval_labels || BOOT.labels)], '');
   sgLabelHits();
   // 평가 결과는 "그 실행이 채점에 쓴 라벨"도 고를 수 있다(값 '' -> 서버가
@@ -1232,8 +1586,9 @@ async function boot() {
   $('#ev-run').addEventListener('change', evRunLabels);
   evRunLabels();
   initDataSelects();
-  for (const s of ['#c-file', '#r-scene', '#n-scene', '#sg-scene'])
+  for (const s of ['#c-file', '#n-scene', '#sg-scene'])
     opts($(s), BOOT.scenes, BOOT.default_scene);
+  opts($('#r-scene'), newestFirst(BOOT.scenes), BOOT.default_scene);
   for (const s of ['#r-model', '#n-model', '#sg-model'])
     opts($(s), BOOT.models.map(m => [m.id, m.label]));
   $('#hdr').textContent = `${BOOT.runs.length}개 실행 · 라벨 ${BOOT.labels.length}종`;
@@ -2281,6 +2636,15 @@ function initDataSelects() {
     const sel = $(`#${prefix}-data`);
     (BOOT.datasets || []).forEach(d => sel.insertAdjacentHTML('beforeend',
       `<option value="${esc(d.id)}">${esc(d.name)}</option>`));
+    // 이 서버에 pav_sample 이 없으면 local 을 고를 수 없게 한다. 고르면 샤드가
+    // "none of the requested uuids exist" 로 바로 끝나고 빈 결과 폴더만 남는다
+    // (103 서버, 20261201_110110). 기본값이 local(첫 옵션)이라 더 쉽게 걸린다.
+    const loc = sel.querySelector('option[value="local"]');
+    if (loc && BOOT.local_data === false) {
+      loc.disabled = true;
+      loc.textContent += ' - 이 서버에 없음';
+      if (sel.value === 'local') sel.value = 'nas';
+    }
     sel.addEventListener('change', () => applyDataProfile(prefix));
     applyDataProfile(prefix);
   }
@@ -3186,8 +3550,9 @@ setInterval(() => {
    이 서버 자신(ssh 터널 포함)이거나 관리자로 로그인했으면 전부 보인다. */
 let ACCESS = { full: true, local: true };
 function applyLabelerOnly() {
+  document.body.classList.add('labeler');
   $$('nav > *').forEach(el => el.classList.toggle('hide',
-    !(el.tagName === 'BUTTON' && el.dataset.tab === 'nlabel')));
+    !(el.tagName === 'BUTTON' && ['nlabel', 'help'].includes(el.dataset.tab))));
   showTab('nlabel', { remember: false });
   $('#hdr').textContent = 'NAS 라벨링';
 }

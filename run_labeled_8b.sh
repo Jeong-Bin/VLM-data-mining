@@ -284,6 +284,7 @@ run_recheck() {
   "$PYBIN" -u evaluate_labels.py --run-dir "$dir" --labels "$LABELS" \
     --out "$dir/evaluation_before_recheck.log" > /dev/null
   mkdir -p "$dir/recheck"
+  echo "recheck_start $(date +%s)" >> "$dir/.run_timing"
   local pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
     CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_dev "${GPU_LIST[$g]}")" \
@@ -297,6 +298,9 @@ run_recheck() {
   wait
   "$PYBIN" -u recheck_missed.py --run-dir "$dir" --apply \
     --min-score "${RECHECK_MIN_SCORE:-2}"
+  local rc=$?
+  echo "recheck_end $(date +%s)" >> "$dir/.run_timing"
+  return $rc
 }
 
 if [ -n "${RECHECK_ONLY:-}" ]; then
@@ -473,6 +477,9 @@ fi
   [ -n "${MEMO:-}" ] && echo "[info] memo        : $MEMO"
   echo
 
+  # 추론 시작/종료 시각 -> evaluation.log 의 "추론 시간" 줄 (evaluate_labels.py
+  # 가 읽는다). 이어받기는 줄을 덧붙여 구간마다 따로 남긴다.
+  echo "infer_start $(date +%s)" >> "${RUN_DIR}/.run_timing"
   pids=()
   for g in $(seq 0 $((NSHARDS-1))); do
     # --gpus 는 nvidia-smi 번호다. CUDA 에는 그 GPU 의 UUID 로 넘긴다(gpu_dev) - 번호로
@@ -518,6 +525,7 @@ except Exception:
   echo
 
   wait
+  echo "infer_end $(date +%s)" >> "${RUN_DIR}/.run_timing"
   echo "[info] all shards done."
   echo
 
