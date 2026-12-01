@@ -1,9 +1,5 @@
 108서버 안전 재부팅 메뉴얼
+- 일부 GPU 인식 안 될 때 사용
+- 그냥 reboot하면 재부팅이 제대로 안 되는 문제 있음
 
-sudo -i                          # root 셸로 전환 (비밀번호 1회)
-sync
-echo s > /proc/sysrq-trigger
-sleep 5; dmesg | tail -2         # "Emergency Sync complete" 확인
-echo u > /proc/sysrq-trigger
-sleep 5; dmesg | tail -2         # "Emergency Remount complete" 확인
-echo b > /proc/sysrq-trigger     # 즉시 재부팅
+sudo sh -c 'sync; echo s > /proc/sysrq-trigger; sleep 5; echo u > /proc/sysrq-trigger; sleep 5; echo b > /proc/sysrq-trigger'
