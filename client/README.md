@@ -20,36 +20,46 @@ SSH 터널을 쓰므로 서버 포트를 사내망에 노출하지 않는다.
    - Linux / macOS: 이미 있음
 
 2. **서버 접속 권한** — 아래 둘 중 하나
-   - 비밀번호: 실행할 때마다 2번 입력 (기동 확인 1회 + 터널 1회)
+   - 비밀번호: 실행할 때마다 서버(`etri@10.254.82.103`) 비밀번호를 2번 입력 (기동 확인 1회 + 터널 1회)
    - SSH 키(권장, 비밀번호 없이 접속) — 아래 "SSH 키 등록" 참고
 
 3. **사내망 / VPN** 연결 상태여야 한다.
 
-## [필수!] SSH 키 등록 (최초 1회, 선택)
+## [필수!] SSH 키 등록 (PC마다 최초 1회)
 
-키를 등록하면 실행할 때마다 비밀번호를 넣지 않아도 된다.
-**등록할 때 1번은 비밀번호를 입력해야 한다** (그게 본인 확인 수단이므로).
+키를 등록하면 GUI를 열 때마다 **서버**(`etri@10.254.82.103`, SSH 포트 **22**)의 비밀번호를
+넣지 않아도 된다. 등록할 때 한 번만 서버 비밀번호를 입력한다.
+
+- NAS 비밀번호나 GUI 로그인 계정과는 상관없다. GUI 로그인(아이디/비밀번호)은 키를 등록해도 그대로 한다.
+- **108 서버에 키를 등록했던 PC도 103 서버에는 다시 등록해야 한다.** 등록 기록은 서버마다 따로 있다.
+  이미 키가 있는 PC는 아래 1번(`ssh-keygen`)을 건너뛰고 2번(등록)만 하면 된다.
+
+### Windows — PowerShell (권장)
+
+```powershell
+# 1. 키 만들기 - 질문 3개 전부 엔터
+#    "id_ed25519 already exists" 가 나오면 이미 키가 있는 것이니 n 을 누르고 2번으로
+ssh-keygen -t ed25519
+
+# 2. 공개키를 서버에 등록 (서버 비밀번호 1회 입력)
+Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | ssh -p 22 etri@10.254.82.103 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+처음 접속하면 `Are you sure you want to continue connecting (yes/no)?` 가 나온다 — `yes` 를 입력한다.
+
+### Windows — 명령 프롬프트(cmd)
+
+```cmd
+ssh-keygen -t ed25519
+
+type %USERPROFILE%\.ssh\id_ed25519.pub | ssh -p 22 etri@10.254.82.103 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
 
 ### Linux / macOS — 터미널
 
 ```bash
 ssh-keygen -t ed25519                      # 질문 3개 전부 엔터
-ssh-copy-id -p 1024 etri@10.254.92.108     # 비밀번호 1회 입력
-```
-
-### Windows — PowerShell
-```powershell
-ssh-keygen -t ed25519                      # 질문 3개 전부 엔터
-
-# 공개키를 서버의 authorized_keys 에 붙인다 (비밀번호 1회 입력)
-Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | ssh -p 1024 etri@10.254.92.108 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
-```
-
-### Windows — 명령 프롬프트(cmd)
-```cmd
-ssh-keygen -t ed25519
-
-type %USERPROFILE%\.ssh\id_ed25519.pub | ssh -p 1024 etri@10.254.92.108 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+ssh-copy-id -p 22 etri@10.254.82.103       # 서버 비밀번호 1회 입력
 ```
 
 ### 확인
@@ -57,11 +67,11 @@ type %USERPROFILE%\.ssh\id_ed25519.pub | ssh -p 1024 etri@10.254.92.108 "mkdir -
 비밀번호를 묻지 않고 `key-ok` 가 나오면 성공이다.
 
 ```
-ssh -p 1024 etri@10.254.92.108 "echo key-ok"
+ssh -p 22 etri@10.254.82.103 "echo key-ok"
 ```
 
-`ssh-keygen` 이 `id_ed25519 already exists` 라고 하면 키가 이미 있는 것이니
-덮어쓰지 말고(`n`) 등록 명령만 실행한다.
+비밀번호를 여전히 묻는다면 2번(등록)이 안 된 것이다. 2번을 다시 실행한다
+(여러 번 실행해도 문제없다).
 
 ## 동작
 
@@ -94,9 +104,9 @@ ssh -p 1024 etri@10.254.92.108 "echo key-ok"
 
 | 항목 | 기본값 |
 |---|---|
-| 서버 | `etri@10.254.92.108` |
+| 서버 | `etri@10.254.82.103` |
 | 서버의 코드 위치 | `/home/etri/workplace/VLM-data-mining` (`REMOTE_DIR`) |
-| SSH 포트 | `1024` (이 서버는 22 가 아님) |
+| SSH 포트 | `22` (92.108 서버는 1024) |
 | GUI 포트 | `8000` |
 | 영상 소스 | `local` (`nas` 로 바꾸면 NAS 청크 zip) |
 
