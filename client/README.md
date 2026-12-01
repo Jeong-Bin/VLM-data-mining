@@ -7,6 +7,24 @@ SSH 터널을 쓰므로 서버 포트를 사내망에 노출하지 않는다.
 
 이 `client/` 폴더만 사용자 PC로 복사하면 된다. (USB, 사내 공유폴더, 메일 등)
 
+### 버전
+
+버전은 **`VERSION` 파일 한 곳에만** 적는다. 다른 곳에 버전을 적지 않는다.
+
+- 실행 화면 첫 줄(`edge-case GUI client v1.0.0`)은 이 파일을 읽어 찍는다.
+- 서버는 자기 `client/VERSION` 과 비교해, 라벨러의 접속 파일이 옛 버전이면
+  "관리자에게 새 접속 파일을 받으세요" 라고 알린다. 접속은 그대로 된다.
+- 폴더 이름은 항상 `client/` 로 둔다. 접속 파일이 서버의
+  `<REMOTE_DIR>/client/gui-doctor.sh` 를 부르므로, 폴더 이름을 바꾸면 모든 PC 에서 접속이 끊긴다.
+
+접속 파일을 고쳐 다시 나눠 줄 때 (서버에서):
+
+```bash
+cd /home/etri/workplace/VLM-data-mining
+echo -n 1.0.1 > client/VERSION                                  # 1. 버전 올리기
+python3 -m zipfile -c ~/client-$(cat client/VERSION).zip client/  # 2. 배포 파일 만들기
+```
+
 | 운영체제 | 실행파일 |
 |---|---|
 | Windows | `GUI-접속.bat` 더블클릭 (같은 폴더의 `gui-tunnel.ps1` 이 필요하다) |

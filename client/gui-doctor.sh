@@ -27,11 +27,38 @@ set -u
 REMOTE_DIR="${1:-/home/etri/workplace/VLM-data-mining}"
 RPORT="${2:-8000}"
 DATA="${3:-nas}"
+CLIENT_VER="${4:-}"     # 접속 파일(VERSION)의 버전. 버전 기능 이전 접속 파일은 보내지 않는다.
+
+# 안내문에 찍을 이 서버의 주소. 라벨러가 실제로 접속한 IP/포트를 sshd 가
+# SSH_CONNECTION("클라IP 클라포트 서버IP 서버포트")으로 넘겨 준다 - 서버를
+# 옮겨도 여기를 고칠 필요가 없다.
+read -r _ _ HOST_IP HOST_PORT <<< "${SSH_CONNECTION:-}"
+HOST_IP="${HOST_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+HOST_PORT="${HOST_PORT:-22}"
+
+# GUI 를 띄울 파이썬. 비대화형 ssh 에서는 conda 가 PATH 에 없어 python3 이
+# torch 없는 /usr/bin/python3 이 된다 - 그대로 띄우면 GUI 는 뜨지만 추론
+# 작업이 전부 실패한다. vlm 환경이 있으면 그것을 쓰고 PYBIN 으로 넘긴다.
+VLM_PY="$HOME/miniforge3/envs/vlm/bin/python3"
+if [ -x "$VLM_PY" ]; then GUI_PY="$VLM_PY"; export PYBIN="$VLM_PY"; else GUI_PY="python3"; fi
 
 cd "$REMOTE_DIR" 2>/dev/null || {
   echo "  [오류] 서버에 폴더가 없습니다: $REMOTE_DIR"
   echo "STATUS=FAIL"; exit 0
 }
+
+# 접속 파일 버전 확인. 최신 버전은 이 서버의 client/VERSION 한 곳에만 있다.
+# 다르면 알리기만 하고 접속은 그대로 진행한다(옛 파일로도 GUI 는 열린다).
+LATEST_VER="$(tr -d '\r\n ' < client/VERSION 2>/dev/null || true)"
+if [ -n "$LATEST_VER" ]; then
+  if [ -z "$CLIENT_VER" ] || [ "$CLIENT_VER" = "unknown" ]; then
+    echo "  [알림] 버전 표시가 없는 옛 접속 파일입니다. 최신은 v${LATEST_VER} - 관리자에게 새 접속 파일을 받으세요."
+  elif [ "$CLIENT_VER" != "$LATEST_VER" ]; then
+    echo "  [알림] 이 접속 파일은 v${CLIENT_VER}, 최신은 v${LATEST_VER} 입니다 - 관리자에게 새 접속 파일을 받으세요."
+  else
+    echo "  - 접속 파일 v${CLIENT_VER} (최신)"
+  fi
+fi
 
 # NAS 마운트 상태를 터미널에도 알린다.
 #
@@ -48,9 +75,8 @@ nas_hint() {
   echo "  [주의] NAS 가 마운트되어 있지 않습니다 (${cam} 없음/비어 있음)."
   echo "         NAS 탭의 데이터가 보이지 않습니다. 서버에서 아래를 실행하세요:"
   echo
-  echo "         sudo mount -t cifs //10.254.92.171/OPEN_DATASET /mnt/nas \\"
-  echo "           -o username=E2E_DATA,vers=3.0,uid=\$(id -u),gid=\$(id -g),\\"
-  echo "              cache=loose,nounix,serverino,iocharset=utf8"
+  echo "         sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas \\"
+  echo "           -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache"
   echo
   echo "         마운트한 뒤에는 GUI 를 한 번 재시작해야 합니다"
   echo "         (시작 시점에 NAS 인덱스를 읽기 때문)."
@@ -104,13 +130,13 @@ if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":${RPORT} "; 
   echo "    · 포트 ${RPORT} 를 다른 프로그램이 쓰고 있습니다:"
   ss -ltnp 2>/dev/null | grep ":${RPORT} " | sed 's/^/        /'
   echo "    · 해결: 그 프로그램을 끄거나, GUI 를 다른 포트로 띄우세요."
-  echo "            Windows:  GUI-접속.bat 10.254.92.108 8000 1024 8001"
+  echo "            Windows:  GUI-접속.bat ${HOST_IP} 8000 ${HOST_PORT} 8001"
   echo "            Linux/Mac: RPORT=8001 ./gui-connect.sh"
   echo "STATUS=FAIL"; exit 0
 fi
 
 echo "  - GUI 를 새로 시작합니다..."
-setsid nohup python3 gui_server.py --port "${RPORT}" --data "${DATA}" \
+setsid nohup "$GUI_PY" gui_server.py --port "${RPORT}" --data "${DATA}" \
   >> gui.log 2>&1 < /dev/null &
 
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
@@ -130,7 +156,7 @@ echo "  서버 로그 마지막 20줄:"
 tail -20 gui.log 2>/dev/null | sed 's/^/      /' || echo "      (gui.log 가 없습니다)"
 echo
 echo "  서버에서 직접 실행해 오류를 보세요:"
-echo "      ssh -p 1024 etri@10.254.92.108"
-echo "      cd ${REMOTE_DIR} && python3 gui_server.py --port ${RPORT} --data ${DATA}"
+echo "      ssh -p ${HOST_PORT} $(id -un)@${HOST_IP}"
+echo "      cd ${REMOTE_DIR} && PYBIN=${GUI_PY} ${GUI_PY} gui_server.py --port ${RPORT} --data ${DATA}"
 echo "STATUS=FAIL"
 exit 0

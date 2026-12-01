@@ -22,8 +22,13 @@ SSH_PORT="${SSH_PORT:-1024}"          # 이 서버의 sshd 는 22 가 아니라 
 RPORT="${RPORT:-8000}"
 LPORT="${LPORT:-${2:-8000}}"
 DATA="${DATA:-local}"
+# 버전은 같은 폴더의 VERSION 파일 한 곳에만 적는다. 화면에 찍고 서버에 넘겨
+# 새 버전이 있으면 서버가 알려 준다.
+CLIENT_VERSION="$(tr -d '\r\n ' < "$(dirname "$0")/VERSION" 2>/dev/null || true)"
+CLIENT_VERSION="${CLIENT_VERSION:-unknown}"
 
 echo
+echo "  edge-case GUI client v${CLIENT_VERSION}"
 echo "  서버 : ${USER_NAME}@${SERVER}  (ssh 포트 ${SSH_PORT})"
 echo
 
@@ -47,7 +52,7 @@ echo "[1/3] 서버의 GUI 확인 / 기동..."
 # 이걸 안 하면 ssh 실패 순간 스크립트가 조용히 죽어, 정작 원인을 알려주는
 # 메시지가 실행되지 않는다.
 DOCTOR_OUT="$(ssh -p "${SSH_PORT}" -o ConnectTimeout=10 "${USER_NAME}@${SERVER}" \
-  "bash ${REMOTE_DIR}/client/gui-doctor.sh '${REMOTE_DIR}' '${RPORT}' '${DATA}'" 2>&1)" \
+  "bash ${REMOTE_DIR}/client/gui-doctor.sh '${REMOTE_DIR}' '${RPORT}' '${DATA}' '${CLIENT_VERSION}'" 2>&1)" \
   && SSH_RC=0 || SSH_RC=$?
 echo "$DOCTOR_OUT" | grep -v '^STATUS='
 

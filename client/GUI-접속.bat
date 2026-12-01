@@ -33,6 +33,13 @@ set "RPORT=8000"
 set "LPORT=8000"
 set "DATA=local"
 
+rem  The client version lives in ONE place: the VERSION file next to this
+rem  file. It is shown below and sent to the server, which warns when a
+rem  newer client exists. Do not write the version anywhere else.
+set "CLIENT_VERSION="
+if exist "%~dp0VERSION" set /p CLIENT_VERSION=<"%~dp0VERSION"
+if not defined CLIENT_VERSION set "CLIENT_VERSION=unknown"
+
 rem --- override by args: <this.bat> <server IP> <local port> <ssh port> <server port> ---
 rem  The 4th (server port) is for when port 8000 on the server is taken.
 if not "%~1"=="" set "SERVER=%~1"
@@ -41,6 +48,7 @@ if not "%~3"=="" set "SSH_PORT=%~3"
 if not "%~4"=="" set "RPORT=%~4"
 
 echo.
+echo   edge-case GUI client v%CLIENT_VERSION%
 echo   Server : %USER%@%SERVER%  ^(ssh port %SSH_PORT%^)
 echo.
 
@@ -84,7 +92,7 @@ set "GUISTATUS="
 rem  Inside for /f ( ... ) cmd turns an unquoted "=" into a space, so
 rem  "-o ConnectTimeout=10" reached ssh as "-o ConnectTimeout 10" and ssh
 rem  failed with "missing time value". Pass the option quoted, no "=".
-for /f "usebackq tokens=* delims=" %%L in (`ssh -p %SSH_PORT% -o "ConnectTimeout 10" %USER%@%SERVER% "bash %REMOTE_DIR%/client/gui-doctor.sh '%REMOTE_DIR%' '%RPORT%' '%DATA%' 2>&1"`) do (
+for /f "usebackq tokens=* delims=" %%L in (`ssh -p %SSH_PORT% -o "ConnectTimeout 10" %USER%@%SERVER% "bash %REMOTE_DIR%/client/gui-doctor.sh '%REMOTE_DIR%' '%RPORT%' '%DATA%' '%CLIENT_VERSION%' 2>&1"`) do (
   echo %%L | findstr /b /c:"STATUS=" >nul && (set "GUISTATUS=%%L") || (echo %%L)
 )
 
