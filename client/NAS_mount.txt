@@ -1,8 +1,17 @@
-# 1. NAS 마운트
-sudo mount -t cifs //10.254.92.171/OPEN_DATASET /mnt/nas -o username=E2E_DATA,vers=3.0,uid=$(id -u),gid=$(id -g),cache=loose,nounix,serverino,iocharset=utf8
+# 1. NAS 마운트 (sshfs, sudo 없이 실행 / E2E_DATA 비밀번호 입력)
+#    - 이 서버(10.254.82.152)는 SMB 445 포트가 막혀 있어 cifs 마운트 불가 -> sshfs(2022 포트) 사용
+#    - 재부팅하면 풀리므로 다시 실행
+sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache
+
+# 마운트 확인
+ls /mnt/nas
+
+# 마운트가 멈췄을 때 (ls 시 Input/output error) -> 해제 후 1번 다시 실행
+fusermount -uz /mnt/nas
+
+# SSH 접속이 바로 끊길 때 (Connection reset by peer)
+#    -> NAS 관리자 페이지 제어판 > 보안 > 자동 차단 / 방화벽에서 이 서버 IP 차단 해제·허용
 
 # 2. GUI 서버 실행
 cd /home/etri/workplace/VLM-data-mining
 setsid nohup python3 gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
-
-

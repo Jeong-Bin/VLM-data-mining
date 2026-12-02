@@ -11,14 +11,14 @@
 #
 # 사용:
 #   ./gui-connect.sh                  # 기본값
-#   ./gui-connect.sh 10.254.92.108 8080
+#   ./gui-connect.sh 10.254.82.152 8080
 #   SERVER=other-host SSH_PORT=22 ./gui-connect.sh
 set -euo pipefail
 
 USER_NAME="${USER_NAME:-etri}"
-SERVER="${SERVER:-${1:-10.254.92.108}}"
+SERVER="${SERVER:-${1:-10.254.82.152}}"
 REMOTE_DIR="${REMOTE_DIR:-/home/etri/workplace/VLM-data-mining}"
-SSH_PORT="${SSH_PORT:-1024}"          # 이 서버의 sshd 는 22 가 아니라 1024
+SSH_PORT="${SSH_PORT:-22}"            # 10.254.82.152 는 22, 예전 10.254.92.108 은 1024
 RPORT="${RPORT:-8000}"
 LPORT="${LPORT:-${2:-8000}}"
 DATA="${DATA:-local}"
@@ -63,7 +63,7 @@ if [ $SSH_RC -ne 0 ]; then
   echo "   1) VPN / 사내망에 연결돼 있습니까?"
   echo "   2) 서버가 켜져 있습니까?   ping ${SERVER}"
   echo "   3) SSH 키가 등록돼 있습니까?  ssh -p ${SSH_PORT} ${USER_NAME}@${SERVER}"
-  echo "   (이 서버의 sshd 포트는 22 가 아니라 ${SSH_PORT} 입니다)"
+  echo "   (이 서버의 sshd 포트는 ${SSH_PORT} 입니다)"
   exit 1
 fi
 

@@ -11,7 +11,7 @@ SSH 터널을 쓰므로 서버 포트를 사내망에 노출하지 않는다.
 
 버전은 **`VERSION` 파일 한 곳에만** 적는다. 다른 곳에 버전을 적지 않는다.
 
-- 실행 화면 첫 줄(`edge-case GUI client v1.0.1`)은 이 파일을 읽어 찍는다.
+- 실행 화면 첫 줄(`edge-case GUI client v1.0.2`)은 이 파일을 읽어 찍는다.
 - 서버는 자기 `client/VERSION` 과 비교해, 라벨러의 접속 파일이 옛 버전이면
   "관리자에게 새 접속 파일을 받으세요" 라고 알린다. 접속은 그대로 된다.
 - 폴더 이름은 항상 `client/` 로 둔다. 접속 파일이 서버의
@@ -21,7 +21,7 @@ SSH 터널을 쓰므로 서버 포트를 사내망에 노출하지 않는다.
 
 ```bash
 cd /home/etri/workplace/VLM-data-mining
-echo -n 1.0.1 > client/VERSION                                  # 1. 버전 올리기
+echo -n 1.0.2 > client/VERSION                                  # 1. 버전 올리기
 python3 -m zipfile -c ~/client-$(cat client/VERSION).zip client/  # 2. 배포 파일 만들기
 ```
 
@@ -49,7 +49,7 @@ python3 -m zipfile -c ~/client-$(cat client/VERSION).zip client/  # 2. 배포 �
 넣지 않아도 된다. 등록할 때 한 번만 서버 비밀번호를 입력한다.
 
 - NAS 비밀번호나 GUI 로그인 계정과는 상관없다. GUI 로그인(아이디/비밀번호)은 키를 등록해도 그대로 한다.
-- **108 서버에 키를 등록했던 PC도 103 서버에는 다시 등록해야 한다.** 등록 기록은 서버마다 따로 있다.
+- **108·103 서버에 키를 등록했던 PC도 152 서버에는 다시 등록해야 한다.** 등록 기록은 서버마다 따로 있다.
   이미 키가 있는 PC는 아래 1번(`ssh-keygen`)을 건너뛰고 2번(등록)만 하면 된다.
 
 ### Windows — PowerShell (권장)
@@ -131,9 +131,9 @@ ssh -p 22 etri@10.254.82.152 "echo key-ok"
 인자로도 덮어쓸 수 있다:
 
 ```
-GUI-접속.bat 10.254.92.108 8080 1024      # 서버 로컬포트 ssh포트
-GUI-접속.bat 10.254.92.108 8080 1024 8001 # + 서버포트(서버 8000 이 막혔을 때)
-./gui-connect.sh 10.254.92.108 8080
+GUI-접속.bat 10.254.82.152 8080 22      # 서버 로컬포트 ssh포트
+GUI-접속.bat 10.254.82.152 8080 22 8001 # + 서버포트(서버 8000 이 막혔을 때)
+./gui-connect.sh 10.254.82.152 8080
 SERVER=other-host SSH_PORT=22 ./gui-connect.sh
 RPORT=8001 ./gui-connect.sh               # 서버 포트만 바꾸기
 ```
@@ -147,7 +147,7 @@ RPORT=8001 ./gui-connect.sh               # 서버 포트만 바꾸기
 "SSH 키 등록" 을 한 번 해 두는 것이다.
 
 **`Connection refused`**
-→ SSH 포트 확인. 이 서버의 sshd 는 **1024** 를 쓴다 (22 아님).
+→ SSH 포트 확인. 이 서버(10.254.82.152)의 sshd 는 **22** 를 쓴다 (예전 92.108 서버는 1024).
 
 **`Permission denied (publickey,password)`**
 → 위 "사전 준비 2" 의 키 등록이 안 된 것. 또는 비밀번호 오타.
@@ -160,38 +160,47 @@ RPORT=8001 ./gui-connect.sh               # 서버 포트만 바꾸기
 
 그래도 화면이 비면 터미널에 찍힌 내용을 먼저 읽는다. 직접 볼 때는:
 ```
-ssh -p 1024 etri@10.254.92.108 "tail -30 /home/etri/workplace/VLM-data-mining/gui.log"
+ssh -p 22 etri@10.254.82.152 "tail -30 /home/etri/workplace/VLM-data-mining/gui.log"
 ```
 
 **터미널에 "NAS 가 마운트되어 있지 않습니다" 가 뜬다**
 → GUI 는 정상이고 NAS 만 빠진 상태(서버 재부팅 후 흔함). NAS 탭이 비어 보인다.
-터미널에 찍힌 `sudo mount ...` 명령을 **서버에서** 실행한 뒤,
+터미널에 찍힌 `sshfs ...` 명령을 **서버에서** 실행한 뒤,
 실행파일을 다시 돌려 GUI 를 재시작한다(시작 시점에 NAS 인덱스를 읽는다).
 
 **터미널에 "포트 8000 를 다른 프로그램이 쓰고 있습니다" 가 뜬다**
 → 서버의 8000 을 GUI 아닌 다른 프로세스가 점유했다. 그 프로세스를 끄거나,
 서버 포트를 바꿔 띄운다:
 ```
-GUI-접속.bat 10.254.92.108 8000 1024 8001     # 4번째 인자 = 서버 포트
+GUI-접속.bat 10.254.82.152 8000 22 8001     # 4번째 인자 = 서버 포트
 RPORT=8001 ./gui-connect.sh
 ```
 
 **서버 GUI 를 재시작하고 싶다**
 ```
-ssh -p 1024 etri@10.254.92.108 "pkill -f gui_server.py"
+ssh -p 22 etri@10.254.82.152 "pkill -f gui_server.py"
 ```
 그다음 실행파일을 다시 돌리면 새로 뜬다.
 
-**서버 재부팅 후에는 항상 NAS 마운트 새로 실행하기**
-```powershell
-# 1. NAS 마운트
-sudo mount -t cifs //10.254.92.171/OPEN_DATASET /mnt/nas -o username=E2E_DATA,vers=3.0,uid=$(id -u),gid=$(id -g),cache=loose,nounix,serverino,iocharset=utf8
+**서버 재부팅 후에는 항상 NAS 마운트 새로 실행하기** (서버에서, `sudo` 없이)
+
+이 서버는 SMB(445) 포트가 막혀 있어 `mount -t cifs` 는 안 된다. sshfs(NAS SSH 포트 2022)를 쓴다.
+
+```bash
+# 1. NAS 마운트 (E2E_DATA 비밀번호 입력)
+sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache
+
+ls /mnt/nas   # 마운트 확인
 
 # 2. GUI 서버 실행
 cd /home/etri/workplace/VLM-data-mining
-
-setsid nohup python3 gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
+PYBIN=~/miniforge3/envs/vlm/bin/python3
+setsid nohup $PYBIN gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
 ```
+
+- `ls /mnt/nas` 가 `Input/output error` → 마운트가 끊긴 것. `fusermount -uz /mnt/nas` 후 1번 다시 실행.
+- sshfs 가 바로 `Connection reset by peer` → NAS 가 서버 IP 를 차단한 것.
+  NAS 관리자 페이지 → 제어판 → 보안 → 자동 차단 / 방화벽에서 10.254.82.152 를 해제·허용한다.
 
 ## 보안 메모
 
@@ -206,7 +215,7 @@ GUI 서버는 **인증이 없고**, `POST /api/job` 이 서버에서 학습/추�
 ## 아이디 찾기, 비밀번호 재설정
 **아이디 찾기**
 cd /home/etri/workplace/VLM-data-mining
-/home/etri/miniconda3/bin/python3 nas_labeling.py users
+/home/etri/miniforge3/envs/vlm/bin/python3 nas_labeling.py users
 
 **비밀번호 재설정**
-/home/etri/miniconda3/bin/python3 nas_labeling.py passwd hjb
+/home/etri/miniforge3/envs/vlm/bin/python3 nas_labeling.py passwd hjb
