@@ -1544,9 +1544,12 @@ def prompt_python() -> str:
     raise RuntimeError("cv2/av 가 있는 파이썬을 찾지 못했습니다 (PYBIN 으로 지정)")
 
 
-def run_prompt_tool(*args: str, timeout: int = 120) -> dict:
+def run_prompt_tool(*args: str, timeout: int = 120, stdin: str | None = None) -> dict:
+    """prompt_preview.py 를 돌려 마지막 줄의 JSON 을 받는다. 인자 JSON 이 클 때는
+    인자에 - 를 주고 stdin 으로 넘긴다(문장 전체를 담으면 명령줄 한도를 넘는다)."""
     r = subprocess.run([prompt_python(), str(ROOT / "prompt_preview.py"), *args],
-                       capture_output=True, text=True, timeout=timeout, cwd=ROOT)
+                       capture_output=True, text=True, timeout=timeout, cwd=ROOT,
+                       input=stdin)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -1576,12 +1579,114 @@ def save_prompt(sid: str, text: str, base: str | None, user: str,
         chk = run_prompt_tool("--check")
     if not chk.get("ok"):
         PR.restore_file(res["file"], res["src_before"])
-        raise ValueError("조립 검사에 실패해 되돌렸습니다: "
+        raise ValueError("프롬프트를 만들어 보는 검사에 실패해 되돌렸습니다: "
                          + "; ".join(chk.get("errors") or ["?"]))
     PR.log_history(sid, user, res["before"], res["after"],
                    datetime.now().isoformat(timespec="seconds"))
     print(f"[prompt] {user or 'local'}: {sid} 수정 ({res['file']})", flush=True)
     return {"changed": True, "file": res["file"], "check": chk}
+
+
+# ---------------------------------------------------------------------------
+# 프롬프트 파일 - [프롬프트] 탭에서 고친 프롬프트를 원본(.py)과 따로 저장한다.
+# ---------------------------------------------------------------------------
+# 파일 하나 = 설정(opts) + 모든 문장의 사본(texts) + 고친 분류 체계 문장
+# (scene_texts). 문장을 모두 담아 두므로 나중에 prompts.py 가 바뀌어도 이
+# 파일의 프롬프트는 그대로다. 추론 탭이 이 파일을 불러 추론하는 것은 따로 붙인다.
+PRESET_DIR = ROOT / "prompt_presets"
+PRESET_FORMAT = 1
+# 파일 이름 - 글자(한글 포함)·숫자·_ - . 공백. 경로 문자는 받지 않는다.
+_PRESET_NAME = re.compile(r"[\w\-. ]{1,80}")
+# 화면이 보내는 설정 중 파일에 남기는 것.
+PRESET_OPTS = ("scene", "ego", "score", "weather", "weather_tags", "weather_only",
+               "unknown", "timeline", "time_spans", "camera", "fps", "span", "video")
+
+
+def _preset_path(name: str) -> Path:
+    name = (name or "").strip()
+    if (not _PRESET_NAME.fullmatch(name) or name.startswith(".")
+            or name.endswith(".json")):
+        raise ValueError("파일 이름은 글자·숫자·_ - . 공백만, 80자까지 쓸 수 있습니다 "
+                         "(.json 은 붙이지 않습니다)")
+    return PRESET_DIR / f"{name}.json"
+
+
+def list_presets() -> list[dict]:
+    out = []
+    for f in sorted(PRESET_DIR.glob("*.json")):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        out.append({"name": f.stem, "saved_at": d.get("saved_at", ""),
+                    "user": d.get("user", ""), "memo": d.get("memo", "")})
+    return sorted(out, key=lambda x: x["saved_at"], reverse=True)
+
+
+def load_preset(name: str) -> dict:
+    f = _preset_path(name)
+    if not f.is_file():
+        raise KeyError(f"프롬프트 파일이 없습니다: {name}")
+    d = json.loads(f.read_text(encoding="utf-8"))
+    d["name"] = f.stem
+    return d
+
+
+def save_preset(b: dict, user: str) -> dict:
+    """프롬프트 파일을 쓴다. 자리표시자 검사와 조립 검사를 통과해야 쓴다."""
+    f = _preset_path(b.get("name") or "")
+    if f.exists() and not b.get("overwrite"):
+        raise PR.ConflictError(f"같은 이름의 프롬프트 파일이 있습니다: {f.stem}")
+    src = {s["id"]: s.get("text") for c in PR.listing()["categories"] for s in c["slots"]}
+    given = b.get("texts") or {}
+    texts, errs = {}, []
+    for sid, cur in src.items():
+        if cur is None:
+            continue
+        t = str(given.get(sid, cur)).replace("\r\n", "\n")
+        if t != cur:
+            errs += [f"{sid}: {e}" for e in PR.check_text(sid, t, cur)]
+        texts[sid] = t
+    scene_texts = {str(k): str(v).replace("\r\n", "\n")
+                   for k, v in (b.get("scene_texts") or {}).items()
+                   if str(k).startswith("scene|")}
+    for k, v in scene_texts.items():
+        if not v.strip():
+            errs.append(f"{k}: 빈 문장은 저장할 수 없습니다")
+        elif "\n" in v and not k.startswith("scene|menu_notes|"):
+            errs.append(f"{k}: 이 문장은 한 줄이어야 합니다")
+    if errs:
+        raise ValueError("; ".join(errs[:5]))
+    o = b.get("opts") or {}
+    opts = {k: o[k] for k in PRESET_OPTS if k in o}
+    doc = {"format": PRESET_FORMAT, "name": f.stem,
+           "saved_at": datetime.now().isoformat(timespec="seconds"), "user": user,
+           "memo": str(b.get("memo") or ""), "opts": opts,
+           "texts": texts, "scene_texts": scene_texts}
+    chk = run_prompt_tool("--check-preset", "-", stdin=json.dumps(doc, ensure_ascii=False))
+    if not chk.get("ok"):
+        raise ValueError("옵션 조합마다 프롬프트를 만들어 보는 검사에 실패해 저장하지 않았습니다: "
+                         + "; ".join(chk.get("errors") or ["?"]))
+    PRESET_DIR.mkdir(exist_ok=True)
+    tmp = f.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, f)
+    print(f"[prompt] {user or 'local'}: 프롬프트 파일 저장 {f.name}", flush=True)
+    return {"name": f.stem, "saved_at": doc["saved_at"], "check": chk}
+
+
+def prompt_cameras() -> list[dict]:
+    """[프롬프트] 탭의 카메라 선택지 - 데이터셋마다 프롬프트가 말하는 카메라 이름."""
+    out = {"front-wide": "NVIDIA"}
+    try:
+        d = json.loads((ROOT / "nas_datasets.json").read_text(encoding="utf-8"))
+        for ds in d.get("datasets", []):
+            cam = ds.get("camera_text") or "front-wide"
+            if cam not in out:
+                out[cam] = ds.get("display_name") or ds.get("name") or ds.get("id", "")
+    except (OSError, ValueError):
+        pass
+    return [{"value": k, "label": v} for k, v in out.items()]
 
 
 def prompt_runs(limit: int = 40) -> list[dict]:
@@ -2125,7 +2230,16 @@ class Handler(BaseHTTPRequestHandler):
             out["scenes"] = list_scene_files()
             out["can_edit"] = self._prompt_admin()
             out["ph"] = PR.PH
+            out["presets"] = list_presets()
+            out["cameras"] = prompt_cameras()
             return self._json(out)
+        if p == "/api/prompts/presets":
+            return self._json({"presets": list_presets()})
+        if p == "/api/prompts/preset":
+            try:
+                return self._json(load_preset(q.get("name", "")))
+            except (KeyError, ValueError) as e:
+                return self._err(str(e).strip("'\""), 404)
         if p == "/api/prompts/history":
             return self._json({"history": PR.history(q.get("id") or None)})
         if p == "/api/prompts/runs":
@@ -2178,7 +2292,19 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/prompts/preview":
             return self._json(run_prompt_tool("--preview", json.dumps(b.get("opts") or {})))
         if p == "/api/prompts/trace":
-            return self._json(run_prompt_tool("--trace", json.dumps(b.get("opts") or {})))
+            o = dict(b.get("opts") or {})
+            o["texts"] = b.get("texts") or {}
+            o["scene_texts"] = b.get("scene_texts") or {}
+            return self._json(run_prompt_tool("--trace", "-",
+                                              stdin=json.dumps(o, ensure_ascii=False)))
+        if p == "/api/prompts/presets":
+            who = (self._me() or {}).get("user") or "local"
+            try:
+                return self._json(save_preset(b, who))
+            except PR.ConflictError as e:
+                return self._err(str(e), 409)
+            except (ValueError, KeyError) as e:
+                return self._err(str(e).strip("'\""), 400)
         if p == "/api/label":
             name = b.get("labels") or Path(config.LABELS_JSON).name
             uuid = (b.get("uuid") or "").strip()

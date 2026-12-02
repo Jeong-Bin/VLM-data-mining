@@ -12,6 +12,15 @@
   python prompt_preview.py --trace '{"weather": true, ...}'
       --preview 에 더해, 전문의 각 구간이 어느 문장 상수(또는 분류 체계 파일의
       어느 칸)에서 왔는지 트리로 낸다. GUI [프롬프트] 탭이 이것으로 그린다.
+
+  python prompt_preview.py --check-preset -
+      저장할 프롬프트 파일(stdin 의 JSON: opts, texts, scene_texts)로 여러 옵션
+      조합과 모든 클래스의 2차 확인 질문을 조립해 본다.
+
+인자 자리에 - 를 주면 JSON 을 stdin 에서 읽는다(문장 전체를 담으면 명령줄 한도를
+넘을 수 있다). JSON 의 texts({항목 id: 문장})와 scene_texts({scene|칸|클래스|번호:
+문장})는 원본 파일 대신 쓸 문장이다 - GUI 에서 고치는 중이거나 프롬프트 파일에
+저장된 문장. 파일은 건드리지 않고 이 프로세스 안에서만 바꿔 조립한다.
 """
 from __future__ import annotations
 
@@ -44,11 +53,14 @@ def _labels(E, scene: Path, unknown: bool, group: str):
     return labels
 
 
-def build(o: dict, mark=None) -> dict:
+def build(o: dict, mark=None, clip_ph: bool = False) -> dict:
     """옵션 -> {text, prompt_sha, chars}. kind: main | followup | recheck.
 
     mark 는 출처 추적(trace)용 - 분류 체계 파일에서 오는 문장(templates,
     NOT 줄, 공통 규칙, 점수 예시)과 예시 문장을 표식으로 감싸는 함수다.
+    clip_ph 면 클립마다 코드가 채우는 값(자차 주행 요약, 1차 답변의 observation)을
+    예시 문장 대신 자리표시자 글자({behavior_facts} 등) 그대로 둔다 - GUI 가
+    보여 주는 "진짜 프롬프트". 조립 검사(check)는 남은 자리표시자를 찾으므로 끈다.
     """
     import edge_case_mining as E
     from constrained_tier import score_groups
@@ -56,8 +68,10 @@ def build(o: dict, mark=None) -> dict:
     if not scene.is_absolute():
         scene = ROOT / scene
     E.SCENE_JSON = scene
+    E.CAMERA_TEXT = str(o.get("camera") or E.DEFAULT_CAMERA_TEXT)
     labels = _labels(E, scene, bool(o.get("unknown")), o.get("group") or "all")
     notes = E.load_menu_notes(scene)
+    labels, notes = _scene_overrides(labels, notes, o.get("scene_texts") or {})
     if mark:
         labels, notes = _mark_scene(labels, notes, mark)
     menu = E.build_class_menu(labels, notes=notes)
@@ -65,17 +79,23 @@ def build(o: dict, mark=None) -> dict:
     score = bool(o.get("score", True)) and not weather_only
     weather = bool(o.get("weather")) or weather_only
     fps = float(o.get("fps") or 2.0)
-    frames = int(o.get("frames") or 80)
     n_views = int(o.get("n_views") or 1)
+    # 영상 길이(초)를 주면 그 길이가 되는 장수로 바꾼다 - 실제 추론의 도입부는
+    # 클립에서 뽑은 장수로 길이를 계산한다(clip_intro).
+    if o.get("span"):
+        frames = max(1, round(float(o["span"]) * fps)) * n_views
+    else:
+        frames = int(o.get("frames") or 80)
     as_video = bool(o.get("video", True))
     ts = o.get("time_spans") or None
     intro = E.clip_intro(frames, n_views, fps=fps, as_video=as_video)
-    behavior = ("Over these 20 seconds the ego-vehicle slowed from 32 km/h and came "
-                "to a stop for about 4 seconds, then moved off again. "
-                "(예시 문장 - 실제로는 클립마다 egomotion 이 만든다)"
-                if o.get("ego", True) else "")
-    if mark and behavior:
-        behavior = mark("@behavior", behavior)
+    if not o.get("ego", True):
+        behavior = ""
+    elif clip_ph:
+        behavior = "{behavior_facts}"
+    else:
+        behavior = ("Over these 20 seconds the ego-vehicle slowed from 32 km/h and came "
+                    "to a stop for about 4 seconds, then moved off again.")
     kind = o.get("kind") or "main"
     if kind == "followup":
         text = E.followup_time_spans_question(bool(score and score_groups(labels)), labels)
@@ -83,9 +103,10 @@ def build(o: dict, mark=None) -> dict:
         import recheck_missed as RM
         lab = next((l for l in labels if l["class"] == o.get("cls") and not l["is_normal"]),
                    next(l for l in labels if not l["is_normal"]))
-        obs = "<1차 답변의 observation 이 여기 들어간다>"
-        text = RM.build_question(intro, behavior, mark("@observation", obs) if mark else obs,
-                                 lab)
+        if behavior and clip_ph:
+            behavior = "{behavior}"
+        obs = "{observation}" if clip_ph else "<1차 답변의 observation 이 여기 들어간다>"
+        text = RM.build_question(intro, behavior, obs, lab)
     else:
         text = E.build_nureasoning_prompt(
             menu, labels, behavior_facts=behavior, intro=intro,
@@ -106,7 +127,25 @@ def build(o: dict, mark=None) -> dict:
             weather_tags=bool(o.get("weather_tags")) and weather)
         psha = E._prompt_fingerprint(ns, labels, menu, n_views)
     return {"text": text, "prompt_sha": psha, "chars": len(text), "scene": scene.name,
-            "labels": labels}
+            "labels": labels, "cls": lab["class"] if kind == "recheck" else None}
+
+
+def _scene_overrides(labels, notes, texts: dict):
+    """분류 체계 파일의 문장을 texts({scene|칸|클래스|번호: 문장})로 바꾼다.
+    파일이 그 사이에 바뀌어 없는 자리는 건너뛴다."""
+    if not texts:
+        return labels, notes
+    out = []
+    for lab in labels:
+        lab = dict(lab)
+        c = lab["class"]
+        for fld in ("templates", "template_candidates", "excludes"):
+            lab[fld] = [texts.get(f"scene|{fld}|{c}|{i}", t)
+                        for i, t in enumerate(lab.get(fld) or [])]
+        lab["score_examples"] = [[texts.get(f"scene|score_examples|{c}|{i}", ex[0]), ex[1]]
+                                 for i, ex in enumerate(lab.get("score_examples") or [])]
+        out.append(lab)
+    return out, [texts.get(f"scene|menu_notes||{i}", n) for i, n in enumerate(notes)]
 
 
 # ---------------------------------------------------------------------------
@@ -144,9 +183,9 @@ def _mark_scene(labels, notes, mk):
     return out, [mk(f"scene|menu_notes||{i}", n) for i, n in enumerate(notes)]
 
 
-def _install_marks() -> dict:
-    """등록된 문장 상수를 모두 표식으로 감싸고 fill 이 값을 감싸게 바꾼다.
-    이 프로세스 안에서만 바뀐다(파일은 그대로). 반환: {항목 id: 원래 문장}."""
+def _patch_slots(fn) -> dict:
+    """등록된 문장 상수마다 fn(항목 id, 지금 문장) 으로 바꿔 끼운다. 이 프로세스
+    안에서만 바뀐다(파일은 그대로). 반환: {항목 id: 바꾸기 전 문장}."""
     import prompts
     import constrained_tier
     import edge_case_mining     # noqa: F401  (from-import 한 이름까지 바꾸려고 먼저 올린다)
@@ -168,7 +207,7 @@ def _install_marks() -> dict:
         if not path:
             orig = getattr(mod, var)
             originals[s["id"]] = orig
-            rebind(orig, _mk(s["id"], orig))
+            rebind(orig, fn(s["id"], orig))
             continue
         cont, parent, pkey = getattr(mod, var), None, None
         for k in path[:-1]:
@@ -176,14 +215,39 @@ def _install_marks() -> dict:
         last = path[-1]
         originals[s["id"]] = cont[last]
         if isinstance(cont, tuple):
-            new = tuple(_mk(s["id"], v) if i == last else v for i, v in enumerate(cont))
+            new = tuple(fn(s["id"], v) if i == last else v for i, v in enumerate(cont))
             if parent is None:
                 rebind(cont, new)
             else:
                 parent[pkey] = new
         else:
-            cont[last] = _mk(s["id"], cont[last])
+            cont[last] = fn(s["id"], cont[last])
+    return originals
 
+
+def apply_texts(texts: dict) -> None:
+    """원본 문장 대신 texts({항목 id: 문장})를 쓰게 한다. 없는 id 는 원본 그대로.
+    같은 문자열 객체를 여러 이름이 가리켜도 모두 바뀌도록 _patch_slots 를 쓴다."""
+    if texts:
+        _patch_slots(lambda sid, cur: texts.get(sid, cur))
+
+
+def _install_marks() -> dict:
+    """등록된 문장 상수를 모두 표식으로 감싸고 fill 이 값을 감싸게 바꾼다.
+    반환: {항목 id: 감싸기 전 문장}."""
+    import prompts
+    import edge_case_mining     # noqa: F401
+    import recheck_missed       # noqa: F401
+    mods = [m for m in list(sys.modules.values())
+            if getattr(m, "__file__", None) and Path(m.__file__).resolve().parent == ROOT]
+
+    def rebind(orig, new):
+        for m in mods:
+            for k, v in list(vars(m).items()):
+                if v is orig:
+                    setattr(m, k, new)
+
+    originals = _patch_slots(_mk)
     orig_fill = prompts.fill
 
     def traced_fill(template, **values):
@@ -247,24 +311,37 @@ def _scene_parts(scene: Path, labels, notes) -> dict:
 
 
 def trace(o: dict) -> dict:
-    """실제 프롬프트(build 와 같은 글) + 글자마다의 출처 트리."""
-    plain = build(o)
-    out = {k: plain[k] for k in ("text", "prompt_sha", "chars", "scene")}
+    """실제 프롬프트(build 와 같은 글) + 글자마다의 출처 트리.
+
+    o["texts"] / o["scene_texts"] 가 있으면 원본 대신 그 문장으로 조립한다(GUI 에서
+    고치는 중이거나 프롬프트 파일에 저장된 문장). 클립마다 달라지는 값은
+    자리표시자 글자 그대로 둔다(clip_ph).
+    """
+    import edge_case_mining as E
+    apply_texts(o.get("texts") or {})
+    plain = build(o, clip_ph=True)
+    out = {k: plain[k] for k in ("text", "prompt_sha", "chars", "scene", "cls")}
+    scene = ROOT / plain["scene"]
+    # 클래스 목록(2차 확인 목록과 Unknown 클래스 표시용) - Unknown 을 꺼도 다 낸다.
+    all_labels = _labels(E, scene, True, "all")
+    out["classes"] = [{"name": l["class"], "group": l["scenario"],
+                       "unknown": bool(l.get("unknown"))}
+                      for l in all_labels if not l["is_normal"]]
+    # 분류 체계 파일의 문장(원본) - 꺼 둔 Unknown 클래스의 문장도 고칠 수 있게 전부.
+    out["scene_parts"] = _scene_parts(scene, all_labels, E.load_menu_notes(scene))
     originals = _install_marks()
-    marked = build(o, mark=_mk)
+    marked = build(o, mark=_mk, clip_ph=True)
     tree = _parse(marked["text"])
     out["trace_ok"] = strip_marks(marked["text"]) == plain["text"]
     if not out["trace_ok"]:
         out["tree"] = [plain["text"]]
         out["trace_error"] = "표식을 뺀 글이 실제 프롬프트와 달라 파트를 나누지 못했습니다"
         return out
-    import edge_case_mining as E
-    scene = ROOT / plain["scene"]
-    out["scene_parts"] = _scene_parts(scene, plain["labels"], E.load_menu_notes(scene))
-    # 문장 노드의 직속 글자를 다시 이으면 원래 문장이어야 한다 - 그래야 화면이
+    # 문장 노드의 직속 글자를 다시 이으면 그 문장이어야 한다 - 그래야 화면이
     # 편집 중인 문장으로 그 자리를 바로 다시 그릴 수 있다.
+    st = o.get("scene_texts") or {}
     texts = dict(originals)
-    texts.update({k: v["text"] for k, v in out["scene_parts"].items()})
+    texts.update({k: st.get(k, v["text"]) for k, v in out["scene_parts"].items()})
     used = set()
 
     def chk(n):
@@ -278,7 +355,46 @@ def trace(o: dict) -> dict:
     _walk(tree, chk)
     out["tree"] = tree
     out["used"] = sorted(used)
+    out["texts"] = {k: str(texts[k]) for k in used if k in texts}
     return out
+
+
+def check_preset(p: dict) -> dict:
+    """프롬프트 파일(opts, texts, scene_texts)로 조립해 본다. 저장 전에 GUI 가 부른다.
+
+    파일의 설정 하나만이 아니라 옵션 조합 전체를 만들어 본다 - 추론 탭에서 이
+    파일을 불러 옵션을 바꿔 돌릴 수 있기 때문이다."""
+    import prompt_registry as R
+    apply_texts(p.get("texts") or {})
+    leftover = re.compile(r"\{(" + "|".join(sorted(R.PH)) + r")\}")
+    base = dict(p.get("opts") or {})
+    base["scene_texts"] = p.get("scene_texts") or {}
+    base.pop("kind", None)
+    n, bad = 0, []
+
+    def run(o, what):
+        nonlocal n
+        t = build(o)["text"]
+        n += 1
+        m = leftover.search(t)
+        if m:
+            bad.append(f"{what}: 채워지지 않은 {m.group(0)}")
+
+    run(dict(base), "저장할 설정")
+    for tl, sc, w, ts, wt, ego in itertools.product([0, 1], [0, 1], [0, 1], [None, "inline"],
+                                                    [0, 1], [0, 1]):
+        run(dict(base, timeline=tl, score=sc, weather=w, time_spans=ts, weather_tags=wt,
+                 ego=ego, weather_only=0, unknown=1),
+            f"timeline={tl} score={sc} weather={w} time_spans={ts} tags={wt} ego={ego}")
+    for wt in (0, 1):
+        run(dict(base, weather_only=1, weather_tags=wt), f"날씨만 추론 tags={wt}")
+    import edge_case_mining as E
+    scene = Path(base.get("scene") or default_scene())
+    for lab in _labels(E, scene if scene.is_absolute() else ROOT / scene, True, "all"):
+        if not lab["is_normal"]:
+            run(dict(base, kind="recheck", cls=lab["class"], unknown=1),
+                f"2차 확인 {lab['class']}")
+    return {"ok": not bad, "n": n, "errors": bad[:10]}
 
 
 def check() -> dict:
@@ -320,19 +436,29 @@ def check() -> dict:
     return {"ok": not bad, "n": n, "errors": bad[:10]}
 
 
+def _arg_json(v: str) -> dict:
+    """인자 JSON. - 면 stdin 에서 읽는다."""
+    return json.loads((sys.stdin.read() if v == "-" else v) or "{}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--check-preset")
     ap.add_argument("--preview")
     ap.add_argument("--trace")
     a = ap.parse_args()
     try:
         if a.check:
             out = check()
+        elif a.check_preset is not None:
+            out = check_preset(_arg_json(a.check_preset))
         elif a.trace is not None:
-            out = trace(json.loads(a.trace or "{}"))
+            out = trace(_arg_json(a.trace))
         else:
-            out = build(json.loads(a.preview or "{}"))
+            o = _arg_json(a.preview or "")
+            apply_texts(o.get("texts") or {})
+            out = build(o)
             out.pop("labels", None)
     except Exception as e:            # 화면에 그대로 보여 줄 메시지
         import traceback
