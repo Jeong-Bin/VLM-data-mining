@@ -246,7 +246,7 @@ function renderRows() {
   $('#nl-rows').innerHTML = NL.rows.length ? NL.rows.map(r => `
     <tr data-u="${esc(r.uuid)}" class="${r.uuid === cur ? 'cur' : ''}">
       <td class="num muted">${(r.idx + 1).toLocaleString()}</td>
-      <td class="mono" title="${esc(r.uuid)} · chunk ${r.chunk}${r.assignee ? ' · 할당 ' + esc(r.assignee) : ''}">${esc(r.uuid.slice(0, 8))}…${asgTag(r.assignee)}${egoTag(r)}</td>
+      <td class="mono" title="${esc(r.uuid)} · chunk ${r.chunk}${r.assignee ? ' · 할당 ' + esc(r.assignee) : ''}"><span class="nl-uid">${esc(r.uuid)}</span>${asgTag(r.assignee)}${egoTag(r)}</td>
       <td>${badge(r)}</td>
       <td title="${r.labeled ? '최초 ' + esc(r.created_by) + ' ' + fmtTs(r.created_at, 1) : ''}">${r.labeled
         ? `${esc(r.updated_by)} <span class="muted">${fmtTs(r.updated_at)}${r.rev > 1 ? ` · r${r.rev}` : ''}</span>` : ''}</td>
@@ -1252,6 +1252,53 @@ function initSashes() {
   layout();
 }
 initSashes();
+
+/* ---------- 목록 uuid 칸 폭 ----------
+   머리줄 uuid 칸의 오른쪽 끝을 끌면 칸이 넓어지며 … 로 줄였던 uuid 가 더 보인다.
+   전체 uuid 보다 넓게는 늘지 않는다. 두 번 누르면 전체 uuid 와 기본 폭(앞 8자)을
+   오간다. 블록 폭처럼 이 브라우저에만 기억한다. */
+const LS_UW = 'edgegui.nl.uw';
+function initUuidCol() {
+  const tbl = $('#nl-tbl'), h = tbl && tbl.querySelector('.nl-colsash');
+  if (!h) return;
+  const set = px => tbl.style.setProperty('--nl-uw', px == null ? null : `${px}px`);
+  const span = () => $('#nl-rows .nl-uid');
+  const full = s => Math.ceil(s.scrollWidth) + 1;   // … 없이 다 보이는 폭
+  const v = parseFloat(lsGet(LS_UW));
+  if (v > 0) set(v);
+  h.addEventListener('pointerdown', ev => {
+    const s = span();
+    if (ev.button !== 0 || !s) return;
+    ev.preventDefault();
+    const x0 = ev.clientX, w0 = s.getBoundingClientRect().width, max = full(s);
+    let px = null;
+    h.setPointerCapture(ev.pointerId);
+    h.classList.add('drag');
+    document.body.classList.add('nl-resizing');
+    h.onpointermove = e => {
+      px = Math.round(Math.max(24, Math.min(max, w0 + e.clientX - x0)));
+      set(px);
+    };
+    h.onpointerup = h.onpointercancel = () => {
+      h.onpointermove = h.onpointerup = h.onpointercancel = null;
+      h.classList.remove('drag');
+      document.body.classList.remove('nl-resizing');
+      if (px) lsSet(LS_UW, String(px));
+    };
+  });
+  h.addEventListener('dblclick', () => {
+    const s = span();
+    if (!s) return;
+    if (s.getBoundingClientRect().width + 1 < full(s)) {
+      const px = full(s);
+      set(px); lsSet(LS_UW, String(px));
+    } else {
+      set(null);
+      try { localStorage.removeItem(LS_UW); } catch (e) {}
+    }
+  });
+}
+initUuidCol();
 
 /* 모드(탭) 바꾸기. 화면을 그 탭으로 옮기고 그 종류의 데이터셋을 연다. 저장하지 않은
    입력이 있으면 묻고, 취소하면 원래 탭으로 돌아간다. */

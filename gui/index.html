@@ -401,6 +401,16 @@ body.nl-resizing video{pointer-events:none}
 .nl-scroll{max-height:calc(100vh - 330px);min-height:240px}
 .nl-scroll td,.nl-scroll th{padding:4px 6px}
 #nl-rows tr{cursor:pointer}
+/* uuid 칸: 전체 uuid 를 넣고 칸 폭(--nl-uw, 머리줄 오른쪽 끝을 끌어 정한다)에
+   안 들어가는 뒷부분만 … 로 줄인다. 넓히면 그만큼 더 보인다. */
+.nl-uid{display:inline-block;vertical-align:bottom;width:var(--nl-uw,10ch);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 남는 폭은 마지막 칸이 먹는다 - 그래야 uuid 칸 경계가 끄는 마우스를 따라간다. */
+#nl-tbl th:last-child{width:100%}
+.nl-colsash{position:absolute;top:0;bottom:0;right:0;width:8px;cursor:col-resize;touch-action:none}
+.nl-colsash::after{content:"";position:absolute;top:3px;bottom:3px;right:2px;width:2px;
+  border-radius:1px;background:var(--line);transition:background .12s}
+.nl-colsash:hover::after,.nl-colsash.drag::after{background:var(--accent)}
 #nl-rows tr.cur>td{background:var(--panel2)}
 #nl-rows tr.cur>td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
 .nl-pager{justify-content:space-between;align-items:center;margin-top:8px}
@@ -1093,8 +1103,9 @@ button.primary kbd{color:#000}
           <label class="chk hide" id="nl-ego-wrap" title="egomotion(자차 속도/가속도/조향) 라벨이 있는 클립만 목록과 [다음]/[이전] 이동에 나옵니다. --use-egomotion 추론에서 자차 행동 문장이 들어가는 클립입니다."><input type="checkbox" id="nl-ego"> egomotion 있는 클립만</label>
           <button id="nl-reload">조회</button>
         </div>
-        <div class="scroll nl-scroll"><table>
-          <thead><tr><th class="num">#</th><th>uuid</th><th>상태</th><th>최종 수정</th></tr></thead>
+        <div class="scroll nl-scroll"><table id="nl-tbl">
+          <thead><tr><th class="num">#</th><th class="nl-uth">uuid<span class="nl-colsash"
+            title="끌어서 uuid 칸 폭 조절 · 두 번 누르면 uuid 전체 / 기본 폭"></span></th><th>상태</th><th>최종 수정</th></tr></thead>
           <tbody id="nl-rows"></tbody></table></div>
         <div class="row nl-pager">
           <button id="nl-prevp">◀ 이전</button>
