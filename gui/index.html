@@ -146,9 +146,9 @@ table.cmp tr.mismatch>td{background:rgba(248,81,73,.07)}
 /* 점수 패널도 화면 끝까지 늘어나지 않게 한다. */
 /* 아래 탭들은 박스를 --page-max 로 묶어 화면 가운데에 놓고 좌우를 여백으로
    남긴다. 섹션 전체에 걸어야 한다 - 안쪽 결과 영역에만 걸면 그 위의 조작
-   패널만 화면 끝까지 늘어난다. [샘플 라벨링]·[샘플 씬 검색]은 [NAS 라벨링]·
+   패널만 화면 끝까지 늘어난다. [샘플 라벨링]·[샘플 씬 검색]은 [라벨링&추론]·
    [NAS 씬 검색]과 같이 화면 폭을 다 쓴다(목록·영상·양식을 나란히 넓게 둔다). */
-#tab-eval,#tab-agg{
+#tab-eval{
   max-width:var(--page-max);margin-left:auto;margin-right:auto}
 .scen{margin:30px 0 4px;color:var(--accent);font-size:12px;font-weight:600}
 .scen:first-of-type{margin-top:2px}
@@ -514,6 +514,18 @@ button.primary kbd{color:#000}
 @media (max-width:900px){.hp{grid-template-columns:1fr}.hp-toc{position:static}}
 /* 라벨러 화면: 관리자 탭 설명은 숨긴다 */
 .labeler #tab-help [data-full]{display:none}
+/* [라벨링&추론]의 추론 / 추론 결과는 관리자 화면에만 있다(서버도 작업 API 를 막는다). */
+.labeler .nl-infer{display:none}
+/* 접을 수 있는 패널: 머리줄의 [접기]를 누르면 머리줄만 남는다. */
+.fold-h{display:flex;align-items:center;gap:10px}
+.fold-h h2{margin:0}
+.fold-h + .fold-b{margin-top:10px}
+.fold-sum{font-size:12px;display:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fold-btn{margin-left:auto;padding:3px 10px;font-size:12px}
+.fold-btn::before{content:"접기 ▴"}
+[data-fold].folded .fold-b{display:none}
+[data-fold].folded .fold-sum{display:inline}
+[data-fold].folded .fold-btn::before{content:"펼치기 ▾"}
 </style>
 </head>
 <body>
@@ -572,9 +584,7 @@ button.primary kbd{color:#000}
     <button data-tab="search">샘플 씬 검색</button>
   </nav>
   <nav class="subnav hide" data-group="nasdata">
-    <button data-tab="nlabel">NAS 라벨링</button>
-    <button data-tab="nas">NAS 추론&amp;오토라벨링</button>
-    <button data-tab="agg">NAS 추론 결과</button>
+    <button data-tab="nlabel">라벨링&amp;추론</button>
     <button data-tab="nsearch">NAS 씬 검색</button>
   </nav>
 </header>
@@ -705,7 +715,7 @@ button.primary kbd{color:#000}
 
 <!-- ============ 3. 라벨 편집 ============ -->
 <section id="tab-label" class="hide">
-  <!-- [로컬 라벨링]: [NAS 라벨링]과 같은 화면(#nl-login, #nl-app)을 이 탭이 열릴 때
+  <!-- [로컬 라벨링]: [라벨링&추론]과 같은 화면(#nl-login, #nl-app)을 이 탭이 열릴 때
        nas_label.js 가 여기로 옮겨 온다. 데이터셋은 로컬(pav_sample + test_label_*.json)만. -->
 </section>
 
@@ -865,24 +875,7 @@ button.primary kbd{color:#000}
   </div>
 </section>
 
-<!-- ============ 6. NAS 추론 결과 ============ -->
-<section id="tab-agg" class="hide">
-  <div class="panel">
-    <h2>NAS 추론 결과</h2>
-    <p class="muted" style="margin:0 0 10px">
-      NAS 마이닝 실행의 집계입니다. 정답 라벨이 없으므로 P/R/F1 대신 모델이
-      내놓은 분포를 봅니다. 수치는 <span class="mono">clip_results*.csv</span>
-      에서 직접 계산합니다.</p>
-    <div class="row">
-      <label>실행<select id="ag-run" style="min-width:340px"></select></label>
-      <button class="primary" id="ag-load">불러오기</button>
-      <span id="ag-status" class="muted"></span>
-    </div>
-    <div id="ag-auto" class="row" style="margin-top:10px"></div>
-  </div>
-  <div id="ag-body"></div>
-</section>
-
+<!-- ============ NAS 씬 검색 ============ -->
 <section id="tab-nsearch" class="hide">
   <div class="panel">
     <p class="muted" style="margin:0 0 10px">
@@ -951,7 +944,7 @@ button.primary kbd{color:#000}
         </select></label>
     </div>
     <div class="row" style="margin-top:10px">
-      <label title="채점과 시각화 GT 에 쓸 라벨. 고른 파일에서 이 클립 하나만 뽑아 채점한다(evaluation.log). ✓ 는 이 클립이 들어 있는 파일. (자동)은 데이터에 맞는 [NAS 라벨링] 결과 > 기본 라벨 > 가장 최근 파일 순으로 이 클립이 든 것을 고른다.">
+      <label title="채점과 시각화 GT 에 쓸 라벨. 고른 파일에서 이 클립 하나만 뽑아 채점한다(evaluation.log). ✓ 는 이 클립이 들어 있는 파일. (자동)은 데이터에 맞는 [라벨링&추론] 결과 > 기본 라벨 > 가장 최근 파일 순으로 이 클립이 든 것을 고른다.">
         정답 라벨(평가 대상)<select id="sg-labels" style="min-width:280px"></select></label>
       <span id="sg-labhint" class="muted" style="align-self:flex-end;padding-bottom:6px"></span>
     </div>
@@ -994,33 +987,44 @@ button.primary kbd{color:#000}
   </div>
 </section>
 
-<section id="tab-nas" class="hide">
-  <div class="panel">
-    <h2>새 추론 (NAS)</h2>
+<!-- ============ 라벨링&추론 (NAS) ============ -->
+<!-- 동작은 /static/nas_label.js. 서버 쪽은 nas_labeling.py. -->
+<section id="tab-nlabel" class="hide">
+  <!-- 추론 / 추론 결과: 관리자 화면에만 있다(.labeler 에서 숨김). 접은 상태는 이 브라우저에 기억한다. -->
+  <div class="panel nl-infer" id="n-panel" data-fold="infer">
+    <div class="fold-h"><h2>추론</h2>
+      <span class="muted fold-sum" id="n-foldsum"></span><button type="button" class="fold-btn" title="패널 접기 / 펼치기"></button></div>
+    <div class="fold-b">
     <p class="muted" style="margin:0 0 10px">
-      NAS 청크 zip 을 압축 해제 없이 직접 읽어 훑습니다. 정답 라벨이 없으므로
-      채점은 하지 않고 aggregate_clip.log 로 분포만 냅니다.</p>
+      NAS 청크 zip 을 압축 해제 없이 직접 읽어 추론합니다. 범위를 좁히면 끝나고 그 클립의 라벨로 채점하고,
+      결과는 아래 [추론 결과]에서 보고 오토라벨로 보낼 수 있습니다.</p>
     <div class="row">
       <label title="기본은 nas. local 을 고르면 pav_sample 을 본다">
         데이터<select id="n-data">
         <option value="nas">Nvidia-PAV(NAS chunk.zip)</option>
         <option value="local">Nvidia-PAV(local pav_sample)</option></select></label>
-      <label id="n-scopewrap" title="전체: 데이터셋 전부. 라벨링 완료: [NAS 라벨링] 탭에서 라벨을 저장한 클립. Special만: 그중 classes 가 하나라도 있는 클립. 목록은 실행을 누른 순간의 라벨로 정해진다. 라벨링 완료 / Special만은 끝나면 그 라벨로 채점해 [라벨 평가 결과]에 나온다.">
+      <label id="n-scopewrap" title="전체: 데이터셋 전부. 라벨링 완료: 라벨을 저장한 클립. Special만: 그중 classes 가 하나라도 있는 클립. 범위 지정: 라벨링 목록의 클립 번호(#). uuid 지정: 적은 uuid 의 클립만. 목록은 실행을 누른 순간의 라벨로 정해지고, 끝나면 그중 라벨이 있는 클립으로 채점한다.">
         추론 범위<select id="n-scope">
         <option value="all">전체</option>
         <option value="labeled">라벨링 완료</option>
-        <option value="special">Special만</option></select></label>
-      <label id="n-limitwrap" title="비워두면 추론 범위 전체를 훑습니다">
-        클립 수 제한<input type="number" id="n-limit" min="1" size="6"
-          placeholder="전체"></label>
+        <option value="special">Special만</option>
+        <option value="range">범위 지정</option>
+        <option value="uuids">uuid 지정</option></select></label>
+      <label id="n-rangewrap" class="hide" title="라벨링 목록의 클립 번호(#)로 고릅니다. 인쇄할 페이지를 고르듯이 쉼표로 나눠 적습니다. 1 = 1번 클립만, 1-10 = 1~10번, 1-10, 15-20 = 1~10번과 15~20번. 번호는 고른 데이터의 청크 순 번호입니다.">
+        클립 번호(#)<input type="text" id="n-range" size="22" placeholder="예: 1-10, 15-20"></label>
+      <label id="n-uuidswrap" class="hide" style="width:580px;max-width:100%" title="그 uuid 를 가진 클립만 추론합니다(단일 클립 추론과 같은 방식). 여러 개면 쉼표나 줄바꿈으로 나눕니다.">
+        uuid<input type="text" id="n-uuids" style="width:100%;font-family:ui-monospace,monospace"
+          placeholder="예: 007efbf6-bcd7-4fc1-b32e-2e779642a154"></label>
+      <span id="n-scopehint" class="muted" style="align-self:flex-end;padding-bottom:6px"></span>
     </div>
     <div class="row" style="margin-top:10px">
       <label>모델<select id="n-model" style="min-width:280px"></select></label>
       <label>분류 체계<select id="n-scene"></select></label>
+      <label title="[프롬프트] 탭에서 저장한 프롬프트 파일로 추론합니다. egomotion, 날씨 4축, 날씨만 추론, 비/눈/안개 태그, Unknown 클래스, 위험 구간, 시간순 서술은 이 파일에 저장된 설정을 그대로 씁니다. 처음에는 가장 최근에 저장한 파일이 골라져 있습니다.">
+        프롬프트 불러오기<select id="n-preset" style="min-width:220px"></select></label>
+      <span id="n-presetinfo" class="muted" style="align-self:flex-end;padding-bottom:6px"></span>
     </div>
     <div class="row" style="margin-top:10px">
-      <label>egomotion<select id="n-ego">
-        <option value="1">사용</option><option value="0">사용 안 함</option></select></label>
       <label>시각화 mp4<select id="n-viz">
         <option value="1">생성</option><option value="0">생성 안 함</option>
         <option value="cat">클래스별 N</option></select></label>
@@ -1030,16 +1034,7 @@ button.primary kbd{color:#000}
         시각화 배치<select id="n-vlayout">
         <option value="vertical">세로 (영상 아래)</option>
         <option value="horizontal">가로 (영상 오른쪽)</option></select></label>
-      <label class="chk" title="날씨 4축(조도/강수/노면/대기가림)을 0~4 로 함께 매긴다">
-        <input type="checkbox" id="n-difficulty" checked> 날씨 4축 켜기</label>
-      <label class="chk" title="날씨 4축만 추론한다. edge-case 탐지(VERDICT/CLASSES)와 클래스 점수를 전부 빼고, 프롬프트를 날씨 전용으로 바꾼다.">
-        <input type="checkbox" id="n-diffonly"> 날씨만 추론</label>
-      <label class="chk" title="날씨 단계 끝(JSON 맨 끝 칸)에 비/눈/안개 태그(rain/snow/fog)를 함께 받는다(--weather-tags). 앞의 클래스/점수/날씨 4축 생성에는 끼어들지 않지만 지시문이 늘어 프롬프트는 바뀐다. 날씨 4축이나 날씨만 추론을 켰을 때만 넘긴다.">
-        <input type="checkbox" id="n-wtags" checked> 비/눈/안개 태그</label>
-      <label class="chk" title="Unknown 클래스(예상 못한 동적 객체 / 주행 환경, scene_category 에서 &quot;unknown&quot;: true)를 클래스 메뉴에 넣는다(--unknown-classes). 끄면 기존 클래스만 찾는다. 켜면 프롬프트가 약 1,700자 길어지고, GT 에 Unknown 이 없으면 그 예측은 오탐으로 세진다.">
-        <input type="checkbox" id="n-unknown" checked> Unknown 클래스 찾기</label>
-      <label title="다룰 상위 클래스(--group). 하나를 고르면 그 상위 클래스의 클래스만 찾고 점수도 그것 하나만 매긴다. 채점도 GT 를 같은 범위로 줄여서 한다.">상위 클래스<select id="n-group"><option value="all">All</option><option value="dynamic_object">Dynamic object</option><option value="driving_environment">Driving environment</option></select></label>
-      <label title="장르별 위험 구간(--time-spans). 이름을 댄 장르마다 시간 구간을 나눠 구간별 위험도 0~4 를 받고, 시각화 영상 재생 바 위에 점수별 색 띠로 그린다. inline: 1차 답변 JSON 에 칸을 넣는다(원본 프롬프트가 바뀌어 장르/점수 판단이 달라질 수 있다). followup: 1차 답변이 끝난 뒤 같은 대화에 이어 묻는다(1차 결과 그대로, 클립당 약 1초 추가). 끔: 구간을 묻지 않는다.">위험 구간<select id="n-tspans"><option value="inline" selected>inline</option><option value="followup">followup</option><option value="">끔</option></select></label>
+      <label title="다룰 상위 클래스(--group). 하나를 고르면 그 상위 클래스의 클래스만 찾고 점수도 그것 하나만 매긴다. 채점도 GT 를 같은 범위로 줄여서 한다. 날씨만 추론하는 프롬프트면 쓰지 않는다.">그룹 지정<select id="n-group"><option value="all">All</option><option value="dynamic_object">Dynamic object</option><option value="driving_environment">Driving environment</option></select></label>
       <label class="chk" title="1차 추론 중 모델이 영상의 어디를 봤는지 어텐션을 기록한다(--attn-timeline). 시각화 영상에서 원본 오른쪽에 답 전체 기준 공간 히트맵(평균 대비, 1초마다 바뀜)을 나란히 그리고, 재생 바 아래에 장르별 시간 히트맵을 그린다. 프롬프트와 출력은 그대로이고 추론이 약 16% 느려진다. 어텐션은 '어디를 봤나'이지 '그것 때문에 판단했나'가 아니다.">
         <input type="checkbox" id="n-attn"> 어텐션 히트맵</label>
       <label title="사용할 GPU 번호(nvidia-smi 번호)를 쉼표로 적거나 아래 버튼으로 고릅니다. 8B: GPU 한 장에 샤드 하나씩 돌아 샤드 수 = 고른 GPU 수. 27B: 고른 GPU 들에 모델 하나를 나눠 올린다. 버튼의 숫자는 지금 쓰는 메모리 / 전체(GB)와 사용률이다.">GPU 번호<input type="text" id="n-gpus" size="14" placeholder="예: 1,2,5"></label>
@@ -1048,16 +1043,28 @@ button.primary kbd{color:#000}
       <button class="primary" id="n-go">실행</button>
     </div>
     <p class="muted mono" id="n-cmd" style="margin:10px 0 0"></p>
-  </div>
-  <div class="panel">
-    <h2>작업 목록</h2>
+    <h3 style="margin:16px 0 8px">작업 목록</h3>
     <div id="n-jobs" class="muted">아직 없습니다.</div>
+    </div>
   </div>
-</section>
-
-<!-- ============ NAS 라벨링 ============ -->
-<!-- 동작은 /static/nas_label.js. 서버 쪽은 nas_labeling.py. -->
-<section id="tab-nlabel" class="hide">
+  <div class="nl-infer" id="ag-wrap" data-fold="agg">
+  <div class="panel">
+    <div class="fold-h"><h2>추론 결과</h2>
+      <span class="muted fold-sum">실행의 분포 · 오토라벨 보내기</span><button type="button" class="fold-btn" title="패널 접기 / 펼치기"></button></div>
+    <div class="fold-b">
+    <p class="muted" style="margin:0 0 10px">
+      추론 실행의 집계입니다. 정답 라벨이 없으므로 P/R/F1 대신 모델이 내놓은 분포를 봅니다.
+      수치는 <span class="mono">clip_results*.csv</span> 에서 직접 계산합니다.</p>
+    <div class="row">
+      <label>실행<select id="ag-run" style="min-width:340px"></select></label>
+      <button class="primary" id="ag-load">불러오기</button>
+      <span id="ag-status" class="muted"></span>
+    </div>
+    <div id="ag-auto" class="row" style="margin-top:10px"></div>
+    </div>
+  </div>
+  <div id="ag-body" class="fold-b"></div>
+  </div>
   <div id="nl-login" class="panel nl-login hide">
     <h2>NAS 라벨링 로그인</h2>
     <p class="muted" style="margin:0">라벨을 저장·수정하면 계정과 시각이 이력에 남습니다.
@@ -1154,9 +1161,9 @@ button.primary kbd{color:#000}
     <a href="#hp-eval" data-full>샘플 추론 결과</a>
     <a href="#hp-search" data-full>샘플 씬 검색</a>
     <b>NAS 원본 데이터</b>
-    <a href="#hp-nlabel">NAS / 샘플 라벨링</a>
-    <a href="#hp-nas" data-full>NAS 추론&amp;오토라벨링</a>
-    <a href="#hp-agg" data-full>NAS 추론 결과</a>
+    <a href="#hp-nlabel">라벨링&amp;추론 · 샘플 라벨링</a>
+    <a href="#hp-nas" data-full>추론 (라벨링&amp;추론)</a>
+    <a href="#hp-agg" data-full>추론 결과 (라벨링&amp;추론)</a>
     <a href="#hp-nsearch" data-full>NAS 씬 검색</a>
     <b data-full>기타</b>
     <a href="#hp-single" data-full>단일 클립 추론</a>
@@ -1180,15 +1187,15 @@ button.primary kbd{color:#000}
       </div>
       <h3>NAS 데이터에서 장면을 찾을 때</h3>
       <div class="hp-flow">
-        <span class="hp-step" data-go="nas">NAS 추론&amp;오토라벨링</span><span class="hp-arr">→</span>
-        <span class="hp-step" data-go="agg">NAS 추론 결과</span><span class="hp-arr">→</span>
-        <span class="hp-step" data-go="nlabel">NAS 라벨링 (검수)</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="nlabel">라벨링&amp;추론: 추론</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="nlabel">추론 결과 · 오토라벨 보내기</span><span class="hp-arr">→</span>
+        <span class="hp-step" data-go="nlabel">라벨링 (검수)</span><span class="hp-arr">→</span>
         <span class="hp-step" data-go="nsearch">NAS 씬 검색</span>
       </div>
     </div>
     <h3>라벨링할 때</h3>
     <div class="hp-flow">
-      <span class="hp-step" data-go="nlabel">NAS 라벨링</span>
+      <span class="hp-step" data-go="nlabel">라벨링&amp;추론</span>
       <span class="muted" style="font-size:13px">에서 클립을 열고 → 영상을 보며 클래스·점수·날씨를 고르고 → <kbd>Ctrl+Enter</kbd> 로 저장 후 다음 클립</span>
     </div>
     <p class="hp-note hp-tip">옵션 이름에 마우스를 올리면 더 자세한 설명이 뜨는 곳이 많습니다.
@@ -1239,7 +1246,7 @@ button.primary kbd{color:#000}
       <tr><td>프롬프트 불러오기</td><td>저장해 둔 프롬프트 파일(<span class="mono">prompt_presets/*.json</span>)을 엽니다. <b>기본 프롬프트</b>는 원본(prompts.py 등) 그대로입니다.</td></tr>
       <tr><td>카메라 · fps · 영상 길이 · 입력</td><td>도입부에 들어가는 값입니다. 바꾸면 전문의 연두색 값이 바로 바뀝니다.</td></tr>
       <tr><td>[본문] [재확인]</td><td><b>본문</b>: 클립마다 처음 묻는 질문(1차) · <b>재확인</b>: 1차에서 아무 클래스도 찾지 못했지만 장면 설명에 특정 클래스를 떠올리게 하는 단어(예: cyclist)가 나온 클립에, 그 클래스가 정말 있는지 하나만 따로 다시 묻는 질문(2차 확인). 재확인 목록에서 클래스를 고릅니다.</td></tr>
-      <tr><td>프롬프트 목록</td><td>왼쪽 열의 옵션(egomotion, 점수 단계, 날씨 4축 …)이 같은 행의 문장들을 켜고 끕니다. 지금 설정의 프롬프트에 들어가지 않는 문장은 회색입니다. 옵션 뜻은 <a href="#hp-common">추론 옵션</a> 참고.</td></tr>
+      <tr><td>프롬프트 목록</td><td>왼쪽 열의 옵션(egomotion, 날씨 4축 …)이 같은 행의 문장들을 켜고 끕니다. 점수 단계(5단계와 기준표)는 항상 들어갑니다. 지금 설정의 프롬프트에 들어가지 않는 문장은 회색입니다. 옵션 뜻은 <a href="#hp-common">추론 옵션</a> 참고.</td></tr>
       <tr><td>글자 색</td><td><b>흰색</b>은 고칠 수 있는 문장, <b>회색</b>은 코드가 붙이는 글(못 고침), <b>연두색</b>은 코드가 채우는 자리표시자, <b>주황색 기울임</b>은 클립마다 달라지는 자차 주행 요약(<span class="mono">{behavior_facts}</span>)의 예시 문장입니다.</td></tr>
       <tr><td>프롬프트 편집</td><td>목록이나 전문에서 문장을 누르면 오른쪽에서 바로 고칩니다. 고친 내용은 전문에 바로 반영됩니다. <b>되돌리기</b>(<kbd>Ctrl+Z</kbd>)는 다른 항목을 열어도 패널 전체의 편집을 한 단계씩 되돌리고, <kbd>Ctrl+Shift+Z</kbd> / <kbd>Ctrl+Y</kbd>로 다시 합니다.</td></tr>
       <tr><td>프롬프트 저장… <kbd>Ctrl+S</kbd></td><td>파일 이름을 정해 고친 문장과 설정을 저장합니다. 옵션 조합마다 프롬프트를 만들어 보는 검사를 통과해야 저장되고, 원본 파일은 바뀌지 않습니다.</td></tr>
@@ -1250,7 +1257,7 @@ button.primary kbd{color:#000}
   <!-- 공통 추론 옵션 -->
   <div class="panel hp-sec" id="hp-common" data-full>
     <header><h2>추론 옵션 (공통)</h2>
-      <span class="hp-where">샘플 추론&amp;평가 · NAS 추론&amp;오토라벨링 · 단일 클립 추론에 같이 있는 옵션</span></header>
+      <span class="hp-where">샘플 추론&amp;평가 · 라벨링&amp;추론의 추론 · 단일 클립 추론에 같이 있는 옵션</span></header>
     <table class="hp-tbl">
       <tr><td>모델</td><td>추론에 쓸 VLM. 8B 는 GPU 한 장에 하나씩, 27B 는 여러 장에 나눠 올립니다.</td></tr>
       <tr><td>분류 체계</td><td>찾을 클래스 목록 파일. 기본값은 최신 버전입니다.</td></tr>
@@ -1261,7 +1268,7 @@ button.primary kbd{color:#000}
       <tr><td>날씨만 추론</td><td>edge case 탐지는 빼고 날씨 4축만 매깁니다. 프롬프트가 날씨 전용으로 바뀝니다.</td></tr>
       <tr><td>비/눈/안개 태그</td><td>날씨 답 끝에 rain / snow / fog 태그를 함께 받습니다.</td></tr>
       <tr><td>Unknown 클래스 찾기</td><td>목록에 없는 이상한 대상·환경도 "Unknown" 으로 잡게 합니다. 정답에 Unknown 이 없으면 오탐으로 셉니다.</td></tr>
-      <tr><td>상위 클래스</td><td>All 이 아니면 그 상위 클래스의 클래스만 찾고, 채점도 그 범위로만 합니다.</td></tr>
+      <tr><td>상위 클래스<br>(라벨링&amp;추론: 그룹 지정)</td><td>All 이 아니면 그 상위 클래스의 클래스만 찾고, 채점도 그 범위로만 합니다.</td></tr>
       <tr><td>위험 구간</td><td>클래스별로 위험한 시간 구간을 받아 시각화 재생 바에 색 띠로 그립니다.
         <b>inline</b>: 1차 답에 함께 받음 · <b>followup</b>: 1차 답 뒤에 이어 물음(1차 결과는 그대로, 클립당 약 1초 추가) · <b>끔</b>.</td></tr>
       <tr><td>어텐션 히트맵</td><td>모델이 영상의 어디를 봤는지 히트맵으로 그립니다. 약 16% 느려집니다. "어디를 봤나"이지 "그래서 판단했나"는 아닙니다.</td></tr>
@@ -1319,14 +1326,16 @@ button.primary kbd{color:#000}
 
   <!-- 라벨링 -->
   <div class="panel hp-sec" id="hp-nlabel">
-    <header><h2>NAS 라벨링 / 샘플 라벨링</h2>
+    <header><h2>라벨링&amp;추론 / 샘플 라벨링</h2>
       <button class="hp-go" data-go="nlabel">탭 열기</button></header>
     <p class="hp-lead">클립 영상을 하나씩 보며 정답 라벨을 답니다. 두 탭은 화면이 같고 데이터만 다릅니다
-      (NAS 라벨링: NAS 원본 데이터셋, 샘플 라벨링: 로컬 샘플). 저장할 때마다 계정과 시각이 이력에 남고,
+      (라벨링&amp;추론: NAS 원본 데이터셋, 샘플 라벨링: 로컬 샘플). [라벨링&amp;추론]은 라벨링 위에
+      <a href="#hp-nas">추론</a>과 <a href="#hp-agg">추론 결과</a> 패널이 함께 있어, 추론하고 결과를 오토라벨로 보내 바로 검수할 수 있습니다. 저장할 때마다 계정과 시각이 이력에 남고,
       여러 명이 동시에 작업해도 남이 보고 있는 클립은 <b>✎ 이름</b>으로 표시됩니다.</p>
     <h3>목록 (왼쪽)</h3>
     <table class="hp-tbl">
       <tr><td>데이터셋</td><td>라벨링할 데이터셋.</td></tr>
+      <tr><td># · uuid</td><td># 은 청크 순 클립 번호로, 추론의 <b>범위 지정</b>이 이 번호를 씁니다. uuid 칸은 머리줄 오른쪽 끝을 끌어 넓히면 줄였던 uuid 가 더 보입니다(두 번 누르면 전체 / 기본 폭).</td></tr>
       <tr><td>상태</td><td>미라벨 / 전체 / 라벨 완료 / 내가 라벨한 / 작업 중(남이 열어 둔) / 오토라벨(미검수).</td></tr>
       <tr><td>할당 · 라벨러</td><td>나에게 할당된 클립, 미할당 클립, 특정 라벨러가 단 클립만 보기.</td></tr>
       <tr><td>정렬 · 청크</td><td>청크 순 / 최근 수정 순. 청크 번호로 바로 이동.</td></tr>
@@ -1354,30 +1363,38 @@ button.primary kbd{color:#000}
       저장하지 않으면 정답에 들어가지 않습니다.</p>
   </div>
 
-  <!-- NAS 추론&오토라벨링 -->
+  <!-- 라벨링&추론: 추론 -->
   <div class="panel hp-sec" id="hp-nas" data-full>
-    <header><h2>NAS 추론&amp;오토라벨링</h2><span class="hp-where">NAS 원본 데이터</span>
-      <button class="hp-go" data-go="nas">탭 열기</button></header>
-    <p class="hp-lead">NAS 의 원본 데이터를 압축을 풀지 않고 직접 읽어 추론합니다. 정답이 없으므로 채점 대신
-      모델이 낸 결과의 분포를 냅니다. 결과는 오토라벨로 보내 라벨링을 돕는 데 씁니다.</p>
+    <header><h2>추론</h2><span class="hp-where">NAS 원본 데이터 · 라벨링&amp;추론</span>
+      <button class="hp-go" data-go="nlabel">탭 열기</button></header>
+    <p class="hp-lead">[라벨링&amp;추론] 맨 위 패널입니다. NAS 원본 데이터를 압축을 풀지 않고 직접 읽어 추론합니다.
+      결과는 [추론 결과]에서 분포를 보고, 오토라벨로 보내 아래 라벨링에서 검수합니다.
+      머리줄의 <b>[접기]</b>로 패널을 줄여 둘 수 있고(돌고 있는 작업 수만 남습니다), 접은 상태는 기억됩니다.</p>
     <table class="hp-tbl">
       <tr><td>데이터</td><td>추론할 데이터셋.</td></tr>
-      <tr><td>추론 범위</td><td><b>전체</b>: 데이터셋 전부 · <b>라벨링 완료</b>: [NAS 라벨링]에서 저장된 클립 · <b>Special만</b>: 그중 클래스가 있는 클립.
-        뒤의 둘은 끝나면 그 라벨로 채점도 합니다.</td></tr>
-      <tr><td>클립 수 제한</td><td>앞에서부터 몇 개만 돌릴지. 비우면 범위 전체.</td></tr>
+      <tr><td>추론 범위</td><td><b>전체</b>: 데이터셋 전부 · <b>라벨링 완료</b>: 라벨을 저장한 클립 · <b>Special만</b>: 그중 클래스가 있는 클립<br>
+        <b>범위 지정</b>: 라벨링 목록의 클립 번호(#)로 고릅니다. 인쇄할 페이지를 고르듯이 적습니다 —
+        <code>1</code> = 1번 클립만, <code>1-10</code> = 1~10번, <code>1-10, 15-20</code> = 1~10번과 15~20번.<br>
+        <b>uuid 지정</b>: 적은 uuid 의 클립만(단일 클립 추론과 같은 방식). 여러 개면 쉼표나 줄바꿈으로 나눕니다.<br>
+        전체가 아니면 끝나고 그 클립 중 라벨이 있는 것으로 채점합니다.</td></tr>
+      <tr><td>프롬프트 불러오기</td><td>[프롬프트] 탭에서 저장한 파일로 추론합니다. 처음에는 가장 최근에 저장한 파일이 골라져 있습니다.
+        egomotion · 날씨 4축 · 날씨만 추론 · 비/눈/안개 태그 · Unknown 클래스 · 위험 구간 · 시간순 서술은 따로 고르지 않고 이 파일에 저장된 설정을 그대로 씁니다.
+        실행 폴더에 <code>prompt_preset.json</code> 사본이 남습니다.</td></tr>
+      <tr><td>egomotion 이 없는 클립</td><td>egomotion 을 쓰는 프롬프트인데 클립에 egomotion 이 없으면 그 클립은 추론하지 않고 에러로 넘깁니다(결과에 행이 생기지 않음).
+        목록은 실행 폴더의 <code>egomotion_missing_*.txt</code> 에 남고 로그 끝에 개수가 나옵니다. egomotion 이 없는 데이터셋(NavSim 등)이면 모든 클립이 그렇게 됩니다.</td></tr>
     </table>
     <p class="hp-note hp-tip">나머지 옵션은 <a href="#hp-common">추론 옵션 (공통)</a> 참고. 전체 데이터셋은 수십만 클립이라 아주 오래 걸리니
-      처음에는 클립 수 제한으로 작게 시험해 보세요.</p>
+      처음에는 범위 지정으로 작게 시험해 보세요(예: 1-50).</p>
   </div>
 
-  <!-- NAS 추론 결과 -->
+  <!-- 라벨링&추론: 추론 결과 -->
   <div class="panel hp-sec" id="hp-agg" data-full>
-    <header><h2>NAS 추론 결과</h2><span class="hp-where">NAS 원본 데이터</span>
-      <button class="hp-go" data-go="agg">탭 열기</button></header>
-    <p class="hp-lead">NAS 추론 실행의 결과 분포(Special 비율, 클래스 빈도, 날씨 요약)를 봅니다.</p>
+    <header><h2>추론 결과</h2><span class="hp-where">NAS 원본 데이터 · 라벨링&amp;추론</span>
+      <button class="hp-go" data-go="nlabel">탭 열기</button></header>
+    <p class="hp-lead">[추론] 아래 패널입니다. 추론 실행의 결과 분포(Special 비율, 클래스 빈도, 날씨 요약)를 봅니다. 이 패널도 접을 수 있습니다.</p>
     <table class="hp-tbl">
       <tr><td>실행</td><td>볼 실행을 고르고 [불러오기].</td></tr>
-      <tr><td>오토라벨로 보내기</td><td>사람 라벨이 없는 클립에 이 실행의 모델 답을 <b>미검수 오토라벨</b>로 넣습니다. [NAS 라벨링]에서 검수해야 정답이 됩니다.</td></tr>
+      <tr><td>오토라벨로 보내기</td><td>사람 라벨이 없는 클립에 이 실행의 모델 답을 <b>미검수 오토라벨</b>로 넣습니다. 아래 라벨링에서 검수해야 정답이 됩니다.</td></tr>
       <tr><td>미검수 N개 거두기</td><td>이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 회수합니다. 검수한 라벨은 그대로입니다.</td></tr>
     </table>
   </div>
@@ -1438,7 +1455,7 @@ function toast(msg, ms = 2600) {
 }
 /* 파일 이름 버전 내림차순(최신이 위). gui_server.py 의 _version_key 와 같은 규칙:
    확장자를 떼고 숫자는 정수로 비교한다(2.10 > 2.9, _diff < _diff2 < _diff3).
-   nas_labels/<id>/labels.json 처럼 버전이 없는 [NAS 라벨링] 결과는 test_label_* 묶음
+   nas_labels/<id>/labels.json 처럼 버전이 없는 [라벨링&추론] 결과는 test_label_* 묶음
    아래에 원래 순서대로 둔다. */
 function newestFirst(names) {
   const key = n => n.split('/').pop().replace(/\.[^.]*$/, '').split(/(\d+)/)
@@ -1468,26 +1485,32 @@ function opts(sel, arr, val) {
    때문이다(사람마다 보던 탭이 다르다). */
 const TAB_KEY = 'edgegui.tab', GROUP_KEY = 'edgegui.tabgroup.';
 // 머리줄 높이(하위 탭 줄이 생기고 폭에 따라 줄이 꺾여 달라진다). 고정 블록
-// ([NAS 라벨링]의 라벨 / 평가 기준)이 머리줄 밑에 숨지 않게 --hdr-h 로 알려 준다.
+// ([라벨링&추론]의 라벨 / 평가 기준)이 머리줄 밑에 숨지 않게 --hdr-h 로 알려 준다.
 new ResizeObserver(([e]) => document.documentElement.style.setProperty(
   '--hdr-h', Math.ceil(e.target.getBoundingClientRect().height) + 'px')).observe($('header'));
 
+// 합쳐서 없어진 탭 이름(새로고침 뒤 복원, 도움말 링크) -> 지금 탭.
+const TAB_ALIAS = { nas: 'nlabel', agg: 'nlabel' };
+const isLabeler = () => document.body.classList.contains('labeler');
 function showTab(name, opt) {
+  name = TAB_ALIAS[name] || name;
   const btn = $$('nav button').find(b => b.dataset.tab === name);
   if (!btn) return false;
   // 하위 탭이면 그 묶음 버튼도 켜고 그 묶음의 하위 탭 줄만 보인다.
   const sub = btn.closest('.subnav'), group = sub ? sub.dataset.group : null;
   $$('nav button[data-tab]').forEach(x => x.classList.toggle('on', x === btn));
   $$('#topnav button[data-group]').forEach(x => x.classList.toggle('on', x.dataset.group === group));
-  // 라벨러 화면은 [NAS 라벨링] 버튼이 하위 탭 줄에 있다 - [도움말]로 가도 그 줄을 남긴다.
+  // 라벨러 화면은 [라벨링&추론] 버튼이 하위 탭 줄에 있다 - [도움말]로 가도 그 줄을 남긴다.
   const keep = document.body.classList.contains('labeler') ? 'nasdata' : null;
   $$('.subnav').forEach(n => n.classList.toggle('hide', n.dataset.group !== group && n.dataset.group !== keep));
   if (group) { try { localStorage.setItem(GROUP_KEY + group, name); } catch (e) {} }
   $$('main > section').forEach(s =>
     s.classList.toggle('hide', s.id !== 'tab-' + name));
-  if (name === 'run' || name === 'nas') refreshJobs();
-  if (['run', 'nas', 'single'].includes(name) && typeof refreshGpus === 'function') refreshGpus();
-  if (name === 'nas' && typeof refreshNasScope === 'function') refreshNasScope();
+  // [라벨링&추론]의 추론 칸은 관리자 화면에만 있다 - 라벨러는 작업 API 를 못 쓴다.
+  const infer = name === 'nlabel' && !isLabeler();
+  if (name === 'run' || infer) refreshJobs();
+  if ((['run', 'single'].includes(name) || infer) && typeof refreshGpus === 'function') refreshGpus();
+  if (infer && typeof refreshNasScope === 'function') { refreshNasScope(); refreshPresets(); }
   // [프롬프트]는 처음 열 때 읽는다(새로고침 뒤 탭 복원으로 열려도).
   if (name === 'prompt' && !PR.loaded) prLoad();
   if (!opt || opt.remember !== false) {
@@ -1519,7 +1542,7 @@ $$('#tab-help a[href^="#hp-"]').forEach(a => a.onclick = ev => {
   $$('#tab-help .hp-sec').forEach(s => io.observe(s));
 }
 // 묶음 버튼: 그 묶음에서 마지막으로 연 하위 탭(없으면 첫 탭)을 연다. 하위 탭 버튼을
-// 누른 것처럼 click 한다 - 탭마다 click 에 걸어 둔 시작 처리([NAS 라벨링])가 돈다.
+// 누른 것처럼 click 한다 - 탭마다 click 에 걸어 둔 시작 처리([라벨링&추론])가 돈다.
 $$('#topnav button[data-group]').forEach(b => b.onclick = () => {
   const g = b.dataset.group, tabs = $$(`.subnav[data-group="${g}"] button[data-tab]`);
   let last = null;
@@ -1605,7 +1628,7 @@ async function boot() {
   $('#s-diffrow').insertAdjacentHTML('beforeend', diffInputs('s'));
   $('#sp-diffrow').insertAdjacentHTML('beforeend', diffInputs('sp'));
   $('#ns-diffrow').insertAdjacentHTML('beforeend', diffInputs('ns'));
-  // 채점 쪽은 [NAS 라벨링] 결과도 고를 수 있다. 라벨 편집은 고쳐도 되는 파일만 준다.
+  // 채점 쪽은 [라벨링&추론] 결과도 고를 수 있다. 라벨 편집은 고쳐도 되는 파일만 준다.
   for (const s of ['#ev-labels', '#s-labels'])
     opts($(s), BOOT.eval_labels || BOOT.labels, BOOT.default_labels);
   // [샘플 추론&평가]는 최신 파일이 드롭다운 맨 위에 오게 한다.
@@ -1641,8 +1664,6 @@ async function boot() {
   gpuOnModel('sg');
   onModelChange();
   onNasModelChange();
-  if (BOOT.nas_clips)
-    $('#n-limitwrap').title = `비워두면 데이터셋 전체(${nasClipsText()})를 훑습니다`;
   refreshJobs();
 }
 async function loadTax(scene) {
@@ -1874,7 +1895,7 @@ function showModal(html) {
 function closeModal() { $('#modal').innerHTML = ''; }
 window.closeModal = closeModal;
 // [라벨 씬 검색]의 "이 클립 라벨 편집": 검색에 쓴 라벨 파일의 라벨링 화면에서 연다
-// (test_label_*.json -> [로컬 라벨링], nas_labels/<id>/labels.json -> [NAS 라벨링]).
+// (test_label_*.json -> [로컬 라벨링], nas_labels/<id>/labels.json -> [라벨링&추론]).
 window.editLabel = u => {
   closeModal();
   if (window.nlOpen) window.nlOpen($('#s-labels').value || BOOT.default_labels, u);
@@ -2044,19 +2065,21 @@ const PR = {
 const PR_PH = /\{([a-z_][a-z0-9_]*)\}/g;
 const prPhs = t => [...new Set([...String(t).matchAll(PR_PH)].map(m => m[1]))];
 const prIsScene = id => String(id).startsWith('scene|');
-const PR_DEFAULT_OPTS = { scene: '', ego: true, score: true, weather: true, weather_tags: true,
+const PR_DEFAULT_OPTS = { scene: '', ego: true, weather: true, weather_tags: true,
   weather_only: false, unknown: true, timeline: false, time_spans: 'inline',
   camera: 'front-wide', fps: 2, span: 20, video: true };
 // 목록에 두지 않는 문장. 축 한 줄 틀은 네 축이 같이 쓰는 틀이라 전문에서 회색으로만
 // 보이고(고치지 않음), 위험 구간 이어 묻기(followup)는 이 탭에서 다루지 않는다.
-const PR_HIDDEN = new Set(['P_WEATHER_FACTOR', 'P_FOLLOWUP_SCORED', 'P_FOLLOWUP_UNSCORED']);
+// *_UNSCORED 는 점수 단계가 없는 프롬프트용인데, 점수 단계는 항상 켜져 있고 날씨만
+// 추론은 전용 틀을 써서 어디에도 들어가지 않는다.
+const PR_HIDDEN = new Set(['P_WEATHER_FACTOR', 'P_FOLLOWUP_SCORED', 'P_FOLLOWUP_UNSCORED',
+  'P_JOB_NOTE_UNSCORED', 'P_STEP6_UNSCORED']);
 const PR_LOCKED = new Set(['P_WEATHER_FACTOR']);
 // 목록 1열의 옵션. [화면 이름, 설명].
 const PR_OPT = {
   unknown: ['Unknown 클래스', 'unknown: true 인 클래스(예상 못한 새 종류)를 클래스 메뉴에 넣습니다 (--unknown-classes).'],
   ego: ['egomotion', 'egomotion 수치로 만든 자차 주행 요약을 넣습니다 (--use-egomotion). 요약 문장은 클립마다 코드가 채웁니다.'],
   timeline: ['시간순 서술', '장면을 시간 순서대로, 상황마다 대략의 시각과 함께 서술하게 합니다 (--timeline).'],
-  score: ['점수 단계', '묶음별 주행 난이도 0~4 를 매기게 합니다 (5단계와 기준표).'],
   time_spans: ['영상에 객체 등장 시간 표시', '이름을 댄 클래스마다 위험했던 시간 구간을 받아 시각화 영상 재생 바 위에 표시합니다 (--time-spans inline).'],
   weather: ['날씨 4축', '조명·강수·노면·시정 4축을 0~4 로 매기게 합니다 (--weather).'],
   weather_tags: ['비/눈/안개 태그', '비/눈/안개 태그를 붙이게 합니다 (--weather-tags). 날씨 4축이 켜져 있어야 들어갑니다.'],
@@ -2069,14 +2092,15 @@ const PR_ROWS = {
     { items: ['P_INTRO_VIDEO', 'P_INTRO_IMAGES', 'P_INTRO_WHAT_ONE_VIEW', 'P_INTRO_WHAT_VIEWS'] },
     { items: ['P_TASK', '@menu'] },
     { opt: 'unknown', items: ['@unknown'] },
-    { opt: 'ego', items: ['P_FACT_BLOCK', 'P_FACT_USE_SCORED', 'P_FACT_USE_UNSCORED', 'P_BEHAVIOR_HINT'] },
+    { opt: 'ego', items: ['P_FACT_BLOCK', 'P_BEHAVIOR_HINT'] },
     { opt: 'timeline', items: ['P_STEP1', 'P_STEP1_TIMELINE', 'P_STEP3', 'P_STEP3_TIMELINE',
       'P_OBSERVATION_FIELD', 'P_OBSERVATION_FIELD_TIMELINE'] },
     { items: ['P_STEP2', 'P_STEP3_ROAD', 'P_STEP4', 'P_ANSWER', 'P_ELEMENTS_FIELD'] },
-    { opt: 'score', items: ['P_JOB_NOTE_SCORED', 'P_JOB_NOTE_UNSCORED', 'P_INFLUENCE_REF', 'P_STEP5',
+    // 점수 단계(5단계와 기준표)는 항상 켜져 있다 - 끄는 칸이 없다.
+    { items: ['P_JOB_NOTE_SCORED', 'P_INFLUENCE_REF', 'P_STEP5',
       'g:Dynamic object', 'g:Driving environment', 'g:Unpaved road', 'P_OWN_RUBRIC_NOTE',
       'P_GROUP_REASON', 'P_CLASS_REASON'] },
-    { opt: 'time_spans', items: ['P_STEP6_SCORED', 'P_STEP6_UNSCORED', 'P_OWN_SCALE_SPAN'] },
+    { opt: 'time_spans', items: ['P_STEP6_SCORED', 'P_OWN_SCALE_SPAN'] },
     { opt: 'weather', items: ['P_STEP7', 'P_WEATHER_BLOCK', 'g:Illumination', 'g:Precipitation',
       'g:Road surface', 'g:Atmospheric obscurants', 'P_WEATHER_REASON'] },
     { opt: 'weather_tags', items: ['P_WEATHER_TAGS'] },
@@ -2335,6 +2359,17 @@ function prTargetKey(t) {
   if (!t) return '';
   return t.t === 'slots' ? t.key : t.t === 'class' ? 'c:' + t.cls : t.t === 'menu' ? 'menu' : 'code:' + (t.ph || '');
 }
+/* 목록 들여쓰기 = 그 문장이 몇 겹의 문장 안에 들어가는가(서버 trace 의 depths -
+   지금 설정에서 빠진 문장도 옵션을 켜 보고 정한다). 0 = 맨 바깥 틀(P_TASK 등).
+   본문의 클래스는 클래스 메뉴 한 칸 안쪽에 둔다. 모르면 1. */
+function prDepth(it) {
+  const D = (PR.tr && PR.tr.depths) || {};
+  const menu = D['{class_menu}'] ?? 1;
+  if (it.key === 'menu') return menu;
+  if (it.cls && PR.kind === 'main') return menu + 1;
+  const ds = it.ids.map(id => D[id]).filter(x => x != null);
+  return ds.length ? Math.min(...ds) : 1;
+}
 function prList() {
   if (!PR.opts) return;
   PR.items = {};
@@ -2351,7 +2386,7 @@ function prList() {
       const sel = it.key === tk || (PR.kind === 'recheck' && it.cls && it.cls === PR.cls);
       const cls = 'it' + (it.gray ? ' gray' : '') + (sel ? ' on' : '')
         + (it.ids.some(id => PR.edit[id] != null) ? ' dirty' : it.ids.some(chg) ? ' chg' : '');
-      return `<div class="${cls}" data-key="${esc(it.key)}" title="${esc(it.title)}${it.gray ? ' - 지금 설정의 프롬프트에는 들어가지 않습니다' : ''}"><span class="t">${esc(it.title)}</span></div>`;
+      return `<div class="${cls}" data-key="${esc(it.key)}" style="padding-left:${6 + prDepth(it) * 14}px" title="${esc(it.title)}${it.gray ? ' - 지금 설정의 프롬프트에는 들어가지 않습니다' : ''}"><span class="t">${esc(it.title)}</span></div>`;
     }).join('') || '<div class="it gray"><span class="t">(없음)</span></div>';
     return `<div class="pp-lrow${on ? ' on' : ''}"><div class="pp-lopt">${opt}</div><div class="pp-litems">${its}</div></div>`;
   });
@@ -2848,8 +2883,11 @@ function applyDataProfile(prefix) {
     el.disabled = off;
     el.title = off ? '이 데이터셋에는 없는 기능입니다' : '';
   };
-  set($(`#${prefix}-ego`), !!p && !p.egomotion, '0');
-  // 라벨 샘플 추론은 그 데이터셋의 [NAS 라벨링] 결과로 채점한다. 단일 클립은
+  // [라벨링&추론]의 추론은 egomotion 을 프롬프트 파일이 정한다(칸이 없다). egomotion 이
+  // 없는 데이터면 추론은 시작하고, 그런 클립은 에러로 넘어간다(qwen_runner).
+  const ego = $(`#${prefix}-ego`);
+  if (ego) set(ego, !!p && !p.egomotion, '0');
+  // 라벨 샘플 추론은 그 데이터셋의 [라벨링&추론] 결과로 채점한다. 단일 클립은
   // (자동)이 클립이 든 라벨을 직접 찾으므로 사람이 고른 값을 건드리지 않는다.
   const lab = $(`#${prefix}-labels`);
   if (p && lab && prefix !== 'sg') {
@@ -2898,10 +2936,10 @@ function previewNasCmd() {
                      : ['bash run_nas_nvidia_8b.sh',
                         '--gpus ' + $('#n-gpus').value, '--model ' + m];
   parts.push('--scene-json ' + $('#n-scene').value);
-  // 범위를 좁히면 서버가 uuid 목록을 만들고 클립 수 제한도 그 목록에서 자른다.
+  // 범위를 좁히면 서버가 uuid 목록을 만든다.
   const sc = $('#n-scope').value;
-  if ($('#n-limit').value && sc === 'all') parts.push('--limit-clips ' + $('#n-limit').value);
-  if ($('#n-ego').value === '1') parts.push('--use-egomotion');
+  const po = presetRunOpts();
+  if (po.use_egomotion) parts.push('--use-egomotion');
   // nas_* 는 시각화가 기본 on 이라, 끌 때 --no-viz 를 명시해야 한다.
   const nv = $('#n-viz').value;
   if (nv === '1') parts.push('--viz-normal --viz-special');
@@ -2910,19 +2948,20 @@ function previewNasCmd() {
   if (nv !== '0' && $('#n-vlayout').value === 'horizontal') parts.push('--viz-layout horizontal');
   // 이 스크립트들의 기본이 nas 다 - 다를 때만 적는다.
   if ($('#n-data').value !== 'nas') parts.push('--data ' + $('#n-data').value);
-  if ($('#n-diffonly').checked) {
+  if (po.difficulty_only) {
     parts.push('--weather-only');      // 점수/날씨 플래그를 함의한다
-  } else if ($('#n-difficulty').checked) {
+  } else if (po.difficulty) {
     parts.push('--weather');
   }
-  if ($('#n-wtags').checked && ($('#n-diffonly').checked || $('#n-difficulty').checked))
-    parts.push('--weather-tags');
-  if ($('#n-unknown').checked && !$('#n-diffonly').checked) parts.push('--unknown-classes');
-  if ($('#n-group').value !== 'all' && !$('#n-diffonly').checked) parts.push('--group ' + $('#n-group').value);
-  if ($('#n-tspans').value && !$('#n-diffonly').checked) parts.push('--time-spans ' + $('#n-tspans').value);
+  if (po.weather_tags && (po.difficulty_only || po.difficulty)) parts.push('--weather-tags');
+  if (po.unknown_classes && !po.difficulty_only) parts.push('--unknown-classes');
+  if ($('#n-group').value !== 'all' && !po.difficulty_only) parts.push('--group ' + $('#n-group').value);
+  if (po.time_spans && !po.difficulty_only) parts.push('--time-spans ' + po.time_spans);
   if ($('#n-attn').checked) parts.push('--attn-timeline');
+  if (po.timeline && !po.difficulty_only) parts.push('--timeline');
+  if ($('#n-preset').value) parts.push(`--prompt-preset gui/scope/<작업ID>.prompt.json (${$('#n-preset').value})`);
   if ($('#n-memo').value) parts.push(`--memo "${$('#n-memo').value}"`);
-  // 시각화 GT 는 그 데이터셋의 [NAS 라벨링] 라벨 사본(서버가 실행 순간에 만든다).
+  // 시각화 GT 는 그 데이터셋의 [라벨링&추론] 라벨 사본(서버가 실행 순간에 만든다).
   // 범위를 좁히면 끝나고 그 라벨로 채점한다(--eval-labels, GT 로도 쓰인다).
   if (NSCOPE && NSCOPE.supported)
     parts.push((sc !== 'all' ? '--eval-labels' : '--gt-labels') + ' gui/scope/<작업ID>.gt_labels.json');
@@ -2930,15 +2969,56 @@ function previewNasCmd() {
                                + (scopeCount() != null ? ` (${scopeCount().toLocaleString()}개)` : ''));
   $('#n-cmd').textContent = '$ ' + parts.join(' ');
 }
-/* 추론 범위. 개수는 [NAS 라벨링] 저장소에서 그때그때 받아 온다 - 라벨링이
+/* 추론 범위. 개수는 [라벨링&추론] 저장소에서 그때그때 받아 온다 - 라벨링이
    진행되면 바뀌므로 탭을 열 때와 데이터를 바꿀 때 다시 묻는다. */
-const SCOPE_NAME = { all: '전체', labeled: '라벨링 완료', special: 'Special만' };
+const SCOPE_NAME = { all: '전체', labeled: '라벨링 완료', special: 'Special만',
+                     range: '범위 지정', uuids: 'uuid 지정' };
 let NSCOPE = null;
+/* "1-10, 15-20" -> 고른 클립 수. 서버(parse_clip_range)와 같은 규칙이다 - 여기서는
+   실행 전에 틀린 곳을 알려 주려는 것이고, 최종 판단은 서버가 한다. */
+function parseClipRange(spec, n) {
+  const parts = (spec || '').replace(/[~–]/g, '-').split(',').map(x => x.trim()).filter(Boolean);
+  if (!parts.length) return { err: '클립 번호를 적으세요 (예: 1-10, 15-20)' };
+  const seen = new Set();
+  for (const p of parts) {
+    const m = p.match(/^(\d+)\s*(?:-\s*(\d+))?$/);
+    if (!m) return { err: `읽을 수 없는 범위: '${p}'` };
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b < a) return { err: `잘못된 범위: '${p}'` };
+    if (n && b > n) return { err: `'${p}': 클립은 ${n.toLocaleString()}번까지입니다` };
+    if (b - a > 2e6) return { err: `범위가 너무 큽니다: '${p}'` };
+    for (let i = a; i <= b; i++) seen.add(i);
+  }
+  return { n: seen.size };
+}
+const uuidList = () => [...new Set(($('#n-uuids').value || '').split(/[,\s]+/).filter(Boolean))];
 function scopeCount() {
   const sc = $('#n-scope').value;
+  if (sc === 'range') {
+    const r = parseClipRange($('#n-range').value, NSCOPE && NSCOPE.clips);
+    return r.err ? null : r.n;
+  }
+  if (sc === 'uuids') return uuidList().length || null;
   if (sc === 'all' || !NSCOPE || !NSCOPE.supported) return null;
-  const n = NSCOPE[sc], lim = +$('#n-limit').value;
-  return lim ? Math.min(lim, n) : n;
+  return NSCOPE[sc];
+}
+/* 범위 지정 / uuid 지정 입력 칸과 그 옆 안내. */
+function syncScopeInputs() {
+  const sc = $('#n-scope').value;
+  $('#n-rangewrap').classList.toggle('hide', sc !== 'range');
+  $('#n-uuidswrap').classList.toggle('hide', sc !== 'uuids');
+  let hint = '';
+  if (sc === 'range') {
+    const n = NSCOPE && NSCOPE.clips;
+    const r = parseClipRange($('#n-range').value, n);
+    hint = ($('#n-range').value.trim() && r.err) ? '⚠ ' + r.err
+      : (r.n ? `${r.n.toLocaleString()}개 클립` : '')
+        + (!n && NSCOPE && NSCOPE.supported ? ' · 클립 목록을 만드는 중' : '');
+  } else if (sc === 'uuids') {
+    const k = uuidList().length;
+    hint = k ? `${k}개 클립` : '';
+  }
+  $('#n-scopehint').textContent = hint;
 }
 async function refreshNasScope() {
   const data = $('#n-data').value;
@@ -2949,47 +3029,59 @@ async function refreshNasScope() {
   NSCOPE = s;
   const sel = $('#n-scope');
   for (const o of sel.options) {
-    const n = o.value === 'all' ? null : s[o.value];
+    const n = ['labeled', 'special'].includes(o.value) ? s[o.value] : null;
     o.textContent = SCOPE_NAME[o.value] + (n != null ? ` (${n.toLocaleString()})` : '');
-    o.disabled = o.value !== 'all' && !s.supported;
+    // uuid 지정은 라벨 저장소가 없어도(local 등) 된다. 번호(#)는 라벨링 목록의 것이라 저장소가 있어야 한다.
+    o.disabled = !['all', 'uuids'].includes(o.value) && !s.supported;
   }
-  if (!s.supported && sel.value !== 'all') sel.value = 'all';
+  if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = 'all';
+  // 클립 목록(인덱스)을 서버가 만드는 중이면 번호 범위를 아직 검사할 수 없다 - 잠시 뒤 다시 묻는다.
+  if (s.supported && s.clips == null && s.index_state === 'building')
+    setTimeout(() => { if (!$('#tab-nlabel').classList.contains('hide')) refreshNasScope(); }, 5000);
+  syncScopeInputs();
   $('#n-scopewrap').title = s.supported
-    ? `[NAS 라벨링] ${s.name} 의 라벨 기준. 라벨링 완료: 라벨을 저장한 클립. Special만: 그중 classes 가 하나라도 있는 클립. 목록은 실행을 누른 순간의 라벨로 정해진다. 라벨링 완료 / Special만은 끝나면 그 라벨로 채점해 [라벨 평가 결과]에 나온다.`
-    : `라벨 기준 범위를 쓸 수 없습니다: ${s.reason}`;
+    ? `[라벨링] ${s.name} 의 라벨 기준. 라벨링 완료: 라벨을 저장한 클립. Special만: 그중 classes 가 하나라도 있는 클립. 범위 지정: 라벨링 목록의 클립 번호(#). uuid 지정: 적은 uuid 의 클립만. 목록은 실행을 누른 순간의 라벨로 정해지고, 끝나면 그중 라벨이 있는 클립으로 채점한다.`
+    : `라벨 기준 범위를 쓸 수 없습니다(uuid 지정만 됩니다): ${s.reason}`;
   previewNasCmd();
 }
 $('#n-data').addEventListener('change', refreshNasScope);
-['#n-model', '#n-scene', '#n-limit', '#n-scope', '#n-ego', '#n-viz', '#n-vlayout', '#n-data',
- '#n-vpc', '#n-difficulty', '#n-diffonly', '#n-wtags', '#n-unknown', '#n-group', '#n-tspans', '#n-attn', '#n-gpus', '#n-memo'].forEach(s => {
+['#n-scope', '#n-range', '#n-uuids'].forEach(x => $(x).addEventListener('input', syncScopeInputs));
+$('#n-scope').addEventListener('change', syncScopeInputs);
+['#n-model', '#n-scene', '#n-scope', '#n-viz', '#n-vlayout', '#n-data',
+ '#n-vpc', '#n-group', '#n-attn', '#n-gpus', '#n-memo',
+ '#n-range', '#n-uuids', '#n-preset'].forEach(s => {
   $(s).addEventListener('input', previewNasCmd); $(s).addEventListener('change', previewNasCmd);
 });
 $('#n-model').addEventListener('change', onNasModelChange);
-$('#n-diffonly').addEventListener('change', () => { syncDiffOnly('n','only'); previewNasCmd(); });
 $('#n-go').onclick = async () => {
-  const n = $('#n-limit').value, sc = $('#n-scope').value;
+  const sc = $('#n-scope').value;
   const k = scopeCount();
+  if (sc === 'range') {
+    const r = parseClipRange($('#n-range').value, NSCOPE && NSCOPE.clips);
+    if (r.err) return toast(r.err);
+  }
+  if (sc === 'uuids' && !uuidList().length) return toast('추론할 uuid 를 적으세요');
+  if (!$('#n-preset').value) return toast('추론할 프롬프트가 없습니다 - [프롬프트] 탭에서 먼저 저장하세요');
   if (!confirm(sc !== 'all'
                  ? `${SCOPE_NAME[sc]} 클립${k != null ? ' ' + k.toLocaleString() + '개' : ''}를 추론할까요?`
-                 : n ? `${n}개 클립을 추론할까요?`
                  : `전체 데이터셋(${nasClipsText()})을 추론할까요? 매우 오래 걸립니다.`)) return;
   try {
     await api('/api/job', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         mode: 'nas', scope: sc,
+        scope_range: sc === 'range' ? $('#n-range').value : null,
+        scope_uuids: sc === 'uuids' ? uuidList().join('\n') : null,
+        prompt_preset: $('#n-preset').value,
+        // egomotion / 날씨 / 태그 / Unknown / 위험 구간 / 시간순 서술은 서버가 이 프롬프트
+        // 파일의 설정에서 읽는다(화면에 칸이 없다).
+        options_from_preset: true,
         model: $('#n-model').value, scene_json: $('#n-scene').value,
-        limit_clips: $('#n-limit').value ? +$('#n-limit').value : null,
-        use_egomotion: $('#n-ego').value === '1', viz: $('#n-viz').value === '1',
+        viz: $('#n-viz').value === '1',
         viz_per_class: $('#n-viz').value === 'cat' ? (+$('#n-vpc').value || 5) : null,
         viz_layout: $('#n-vlayout').value,
         data: $('#n-data').value,
-        difficulty: $('#n-difficulty').checked,
-        difficulty_only: $('#n-diffonly').checked,
-        weather_tags: $('#n-wtags').checked,
-        unknown_classes: $('#n-unknown').checked,
         group: $('#n-group').value,
-        time_spans: $('#n-tspans').value,
         attn_timeline: $('#n-attn').checked,
         gpus: $('#n-gpus').value,
         memo: $('#n-memo').value,
@@ -3024,6 +3116,70 @@ $('#r-go').onclick = async () => {
     toast('시작했습니다'); refreshJobs();
   } catch (e) { toast(e.message); }
 };
+/* 프롬프트 불러오기. [프롬프트] 탭에서 저장한 파일로만 추론한다 - 처음에는 가장 최근에
+   저장한 파일이 골라져 있다. egomotion / 날씨 / 태그 / Unknown / 위험 구간 / 시간순 서술은
+   파일에 저장된 설정을 그대로 쓴다(서버 preset_run_options 와 같은 규칙). 카메라 / fps /
+   영상 길이는 미리보기용 설정이라 추론에 쓰지 않는다(데이터가 정한다). */
+let PRESETS = [], NPRESET = null;
+function presetRunOpts() {
+  const o = (NPRESET && NPRESET.opts) || {};
+  const only = !!o.weather_only;
+  return { use_egomotion: o.ego !== false, difficulty: !!o.weather || only, difficulty_only: only,
+           weather_tags: !!o.weather_tags, unknown_classes: !!o.unknown,
+           time_spans: o.time_spans || '', timeline: !!o.timeline };
+}
+async function refreshPresets() {
+  try { PRESETS = (await api('/api/prompts/presets')).presets || []; }
+  catch (e) { PRESETS = []; }
+  const sel = $('#n-preset'), cur = sel.value;
+  sel.innerHTML = PRESETS.length
+    ? PRESETS.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')
+    : '<option value="">(저장된 프롬프트 없음)</option>';
+  // 목록은 저장 시각 최신순이다 - 고른 것이 없거나 사라졌으면 맨 앞(가장 최근)을 고른다.
+  sel.value = PRESETS.some(p => p.name === cur) ? cur : (PRESETS[0] ? PRESETS[0].name : '');
+  $('#n-go').disabled = !PRESETS.length;
+  $('#n-go').title = PRESETS.length ? '' : '[프롬프트] 탭에서 프롬프트를 먼저 저장하세요';
+  if (sel.value !== (NPRESET && NPRESET.name)) await loadNasPreset();
+  else presetInfo();
+}
+function presetInfo(extra) {
+  const p = PRESETS.find(x => x.name === $('#n-preset').value);
+  $('#n-presetinfo').textContent = p
+    ? [p.saved_at && p.saved_at.replace('T', ' ').slice(0, 16), p.user, p.memo, extra].filter(Boolean).join(' · ')
+    : '';
+}
+async function loadNasPreset() {
+  const name = $('#n-preset').value;
+  if (!name) { NPRESET = null; presetInfo(); return previewNasCmd(); }
+  let d;
+  try { d = await api('/api/prompts/preset?name=' + encodeURIComponent(name)); }
+  catch (e) { toast(e.message); return; }
+  if ($('#n-preset').value !== name) return;
+  NPRESET = d;
+  const o = d.opts || {};
+  if (o.scene && [...$('#n-scene').options].some(x => x.value === o.scene)) {
+    $('#n-scene').value = o.scene;
+    $('#n-scene').dispatchEvent(new Event('change'));
+  }
+  // 날씨만 추론하는 프롬프트는 상위 클래스를 다루지 않는다.
+  $('#n-group').disabled = !!o.weather_only;
+  presetInfo();
+  previewNasCmd();
+}
+$('#n-preset').addEventListener('change', loadNasPreset);
+
+/* 접는 패널([라벨링&추론]의 추론 / 추론 결과). 접은 상태를 이 브라우저에 기억한다. */
+$$('[data-fold]').forEach(box => {
+  const key = 'edgegui.fold.' + box.dataset.fold;
+  let v = null;
+  try { v = localStorage.getItem(key); } catch (e) {}
+  box.classList.toggle('folded', v === '1');
+  box.querySelector('.fold-btn').onclick = () => {
+    const f = box.classList.toggle('folded');
+    try { localStorage.setItem(key, f ? '1' : '0'); } catch (e) {}
+  };
+});
+
 /* 시각화 배치(세로/가로). 세 탭이 같은 값을 쓰고 이 브라우저에 기억한다.
    시각화를 만들지 않으면 고를 의미가 없으므로 잠근다. */
 (() => {
@@ -3484,7 +3640,7 @@ function renderAgg(a) {
     diffTop + diffAxes;
 }
 
-/* 오토라벨: 이 실행의 모델 답을 [NAS 라벨링]의 미검수 오토라벨로 보내거나 거둔다.
+/* 오토라벨: 이 실행의 모델 답을 [라벨링&추론]의 미검수 오토라벨로 보내거나 거둔다.
    보내기 전에 서버가 센 수(dry)를 보여 주고 확인을 받는다. */
 async function agAuto(name) {
   const el = $('#ag-auto');
@@ -3496,10 +3652,10 @@ async function agAuto(name) {
   if (!a.supported) { el.innerHTML = `<span class="muted">오토라벨: ${esc(a.reason)}</span>`; return; }
   const s = a.summary, n = x => Number(x || 0).toLocaleString();
   el.innerHTML = `<b>오토라벨</b>
-    <span class="muted">→ [NAS 라벨링] ${esc(a.dataset_name)} · 미검수 ${n(s.pending)} · 검수 ${n(s.reviewed)}
+    <span class="muted">→ [라벨링&추론] ${esc(a.dataset_name)} · 미검수 ${n(s.pending)} · 검수 ${n(s.reviewed)}
       (그대로 승인 ${n(s.kept)} / 고침 ${n(s.fixed)})${s.top_fields.length ? ' · 많이 고친 칸: '
       + s.top_fields.map(([f, k]) => `${esc(f)} ${k}`).join(', ') : ''}</span>
-    <button id="ag-autosend" title="사람 라벨이 없는 클립마다 이 실행의 모델 답을 라벨 양식으로 바꿔 미검수 오토라벨로 넣습니다. GT(labels.json)에는 들어가지 않고, [NAS 라벨링]에서 사람이 저장해야 라벨이 됩니다.">오토라벨로 보내기</button>
+    <button id="ag-autosend" title="사람 라벨이 없는 클립마다 이 실행의 모델 답을 라벨 양식으로 바꿔 미검수 오토라벨로 넣습니다. GT(labels.json)에는 들어가지 않고, [라벨링&추론]에서 사람이 저장해야 라벨이 됩니다.">오토라벨로 보내기</button>
     ${s.pending ? `<button id="ag-autowd" class="danger" title="이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 거둡니다. 검수한 라벨은 그대로입니다.">미검수 ${n(s.pending)}개 거두기</button>` : ''}`;
   const post = (action, dry) => api('/api/autolabel', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, action, dry }) });
@@ -3508,7 +3664,7 @@ async function agAuto(name) {
       const d = await post('send', true);
       const notes = Object.entries(d.notes || {}).map(([k, v]) => `  · ${k}: ${n(v)}`).join('\n');
       if (!d.send && !d.replace) return toast(`보낼 클립이 없습니다 (이미 보냄 ${n(d.same)}, 사람 라벨 있음 ${n(d.labeled)})`, 5000);
-      if (!confirm(`[NAS 라벨링] ${a.dataset_name} 에 미검수 오토라벨을 넣습니다.\n\n`
+      if (!confirm(`[라벨링&추론] ${a.dataset_name} 에 미검수 오토라벨을 넣습니다.\n\n`
         + `  새로 넣음: ${n(d.send)}\n  다른 실행의 미검수 오토라벨 교체: ${n(d.replace)}\n`
         + `  건너뜀 - 사람 라벨 있음 ${n(d.labeled)} · 이미 보냄 ${n(d.same)} · 답을 못 읽음 ${n(d.bad)} · 데이터셋에 없음 ${n(d.missing)}`
         + (notes ? `\n\n변환 알림(클립 수):\n${notes}` : '')
@@ -3719,6 +3875,9 @@ $('#ns-csv').onclick = () => {
 async function refreshJobs() {
   try {
     const j = await api('/api/jobs');
+    // 접은 [추론] 패널의 머리줄에 돌고 있는 작업 수를 보인다.
+    const nrun = j.jobs.filter(x => x.status === 'running').length;
+    $('#n-foldsum').textContent = nrun ? `실행 중인 작업 ${nrun}개` : '실행 중인 작업 없음';
     const boxes = ['#r-jobs', '#n-jobs'].map(x => $(x)).filter(Boolean);
     if (!j.jobs.length) {
       boxes.forEach(b => b.innerHTML = '<span class="muted">아직 없습니다.</span>');
@@ -3772,7 +3931,7 @@ async function refreshJobs() {
 }
 setInterval(() => {
   if (!$('#tab-run').classList.contains('hide') ||
-      !$('#tab-nas').classList.contains('hide')) refreshJobs();
+      (!$('#tab-nlabel').classList.contains('hide') && !isLabeler())) refreshJobs();
 }, 5000);
 
 /* 사내망에서 들어온 라벨러는 NAS 라벨링 탭만 쓴다(서버가 다른 API 를 막는다).
@@ -3784,6 +3943,8 @@ function applyLabelerOnly() {
     !(el.tagName === 'BUTTON' && ['nlabel', 'help'].includes(el.dataset.tab))));
   showTab('nlabel', { remember: false });
   $('#hdr').textContent = 'NAS 라벨링';
+  // 라벨러 화면에는 추론 패널이 없으므로 탭 이름도 라벨링만 남긴다.
+  $$('nav button[data-tab="nlabel"]').forEach(b => b.textContent = 'NAS 라벨링');
 }
 /* 첫 화면(로그인 / 계정 만들기). 성공하면 페이지를 다시 읽어 평소 화면으로 간다 -
    탭마다 부팅 순서가 얽혀 있어 그 자리에서 이어 붙이는 것보다 확실하다. */

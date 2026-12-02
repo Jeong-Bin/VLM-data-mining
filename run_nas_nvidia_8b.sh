@@ -93,6 +93,8 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --viz-width N          시각화 영상 폭 (기본 1280, 0=원본)            [VIZ_WIDTH]
   --save-low             Safety/Rarity 가 둘 다 Low 인 클립도 시각화     [NOT_SAVE_LOW=0]
   --timeline             1단계를 시간순 서술로 (기본 off)            [TIMELINE=1]
+  --prompt-preset FILE   [프롬프트] 탭에서 저장한 프롬프트 파일로 추론
+                         (prompt_presets/*.json, 경로에 공백 없이)  [PROMPT_PRESET]
   --memo "TEXT"          이 실행이 무엇을 시험하는지 한 줄 메모           [MEMO]
   --use-egomotion        egomotion 사실(자차 행동 요약)을 주입 (기본 off)  [USE_EGOMOTION=1]
   --viz-layout L          시각화 배치: vertical(영상 아래에 결과, 기본)
@@ -166,6 +168,8 @@ while [ $# -gt 0 ]; do
     --viz-width)         shift; VIZ_WIDTH="${1:-}" ;;
     --save-low)          NOT_SAVE_LOW=0 ;;
     --timeline)          TIMELINE=1 ;;
+    --prompt-preset=*)   PROMPT_PRESET="${1#*=}" ;;
+    --prompt-preset)     shift; PROMPT_PRESET="${1:-}" ;;
     --memo=*)            MEMO="${1#*=}" ;;
     --memo)              shift; MEMO="${1:-}" ;;
     --use-egomotion)     USE_EGOMOTION=1 ;;
@@ -272,6 +276,7 @@ OPTS="--single-view --data $DATA"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
 [ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
+[ -n "${PROMPT_PRESET:-}" ]     && OPTS="$OPTS --prompt-preset $PROMPT_PRESET"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
 [ -n "${VIZ_LAYOUT:-}" ]        && OPTS="$OPTS --viz-layout $VIZ_LAYOUT"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
@@ -413,6 +418,10 @@ try:
 except Exception:
     print(0)
 " "$f")))
+    done
+    # egomotion 이 없어 에러로 넘긴 클립은 결과 행이 없다 - 목록 파일로 센다.
+    for f in "${RUN_DIR}"/egomotion_missing_*.txt; do
+      [ -f "$f" ] && done_n=$((done_n + $(wc -l < "$f")))
     done
     [ "$done_n" -lt 0 ] && done_n=0
     printf "\r[progress] %d/%d clips  (%d shard(s) running)   " \

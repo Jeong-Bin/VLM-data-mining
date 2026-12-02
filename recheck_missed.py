@@ -87,6 +87,20 @@ def run_labels(cfg: dict):
     return labels, scene
 
 
+def apply_run_preset(run_dir: Path, labels: list) -> list:
+    """1차 실행이 저장된 프롬프트(--prompt-preset)로 돌았으면 2차 확인도 그 문장으로
+    묻는다. 실행 폴더의 prompt_preset.json 사본을 읽는다."""
+    import edge_case_mining as E
+    p = Path(run_dir) / E.PROMPT_PRESET_NAME
+    if not p.is_file():
+        return labels
+    d = E.apply_prompt_preset(p)
+    if d.get("scene_texts"):
+        import prompt_preview as PP
+        labels, _ = PP._scene_overrides(labels, [], d["scene_texts"])
+    return labels
+
+
 def read_rows(path: Path) -> tuple[list[str], list[dict]]:
     with open(path, newline="", encoding="utf-8") as f:
         r = csv.DictReader(f)
@@ -194,6 +208,7 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
         return
     key, argv = cfg.get("key", {}), cfg.get("argv", {})
     labels, _ = run_labels(cfg)
+    labels = apply_run_preset(run_dir, labels)
     by_name = {l["class"]: l for l in labels}
     src = run_dir / (BACKUP_NAME if (run_dir / BACKUP_NAME).exists() else MERGED_NAME)
     _, rows = read_rows(src)

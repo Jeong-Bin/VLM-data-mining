@@ -1,4 +1,4 @@
-/* [NAS 라벨링] 탭 - NAS 원본 클립을 하나씩 보며 라벨링한다.
+/* [라벨링&추론] 탭 - NAS 원본 클립을 하나씩 보며 라벨링한다.
  *
  * 서버: nas_labeling.py (/api/nl/*). index.html 의 $, $$, esc, toast,
  * opts, showModal, closeModal 을 그대로 쓴다.
@@ -24,7 +24,7 @@ const LS_RUB = 'edgegui.nl.rubric', LS_RUBLANG = 'edgegui.nl.rubric.lang';
 const AXIS_KO = { illumination: '조도', precipitation: '강수',
   road_surface: '노면', atmospheric_obscurants: '대기 가림' };
 const RSF_KO = { rain: '비', snow: '눈', fog: '안개' };
-/* 같은 화면을 두 탭이 같이 쓴다: [NAS 라벨링](NAS 원본 데이터셋)과 [로컬 라벨링]
+/* 같은 화면을 두 탭이 같이 쓴다: [라벨링&추론](NAS 원본 데이터셋)과 [로컬 라벨링]
    (pav_sample + test_label_*.json). 열린 탭으로 화면(#nl-login, #nl-app)을 옮기고
    그 탭 종류의 데이터셋만 고르게 한다. 상태(로그인, 폭, 평가 기준)는 함께 쓴다. */
 const MODE_TAB = { nas: 'nlabel', local: 'label' };

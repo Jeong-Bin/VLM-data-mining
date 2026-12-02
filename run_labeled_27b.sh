@@ -64,6 +64,9 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --viz-per-class N     클래스마다 최초 N개 클립만 시각화           [VIZ_PER_CAT]
   --clip-fps F              초당 몇 장 뽑을지 (기본 edge_case_mining.py) [CLIP_FPS]
   --clip-max-frames N       클립당 최대 프레임                          [CLIP_MAX_FRAMES]
+  --prompt-preset FILE   [프롬프트] 탭에서 저장한 프롬프트 파일로 추론
+                         (prompt_presets/*.json, 경로에 공백 없이)  [PROMPT_PRESET]
+  --timeline                1단계를 시간순 서술로 (기본 off)            [TIMELINE=1]
   --memo "TEXT"             이 실행이 무엇을 시험하는지 한 줄 메모       [MEMO]
   --labels PATH             평가용 정답 라벨 json                       [LABELS]
                            (기본: config.py 의 LABELS_JSON)
@@ -113,6 +116,9 @@ while [ $# -gt 0 ]; do
     --clip-fps)               shift; CLIP_FPS="${1:-}" ;;
     --clip-max-frames=*)     CLIP_MAX_FRAMES="${1#*=}" ;;
     --clip-max-frames)        shift; CLIP_MAX_FRAMES="${1:-}" ;;
+    --prompt-preset=*)   PROMPT_PRESET="${1#*=}" ;;
+    --prompt-preset)     shift; PROMPT_PRESET="${1:-}" ;;
+    --timeline)             TIMELINE=1 ;;
     --memo=*)                 MEMO="${1#*=}" ;;
     --memo)                    shift; MEMO="${1:-}" ;;
     --labels=*)                LABELS="${1#*=}" ;;
@@ -180,6 +186,8 @@ OPTS="--single-view --num-shards 1 --shard-id 0 --model $MODEL"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
 [ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
+[ -n "${PROMPT_PRESET:-}" ]     && OPTS="$OPTS --prompt-preset $PROMPT_PRESET"
+[ "${TIMELINE:-0}" = "1" ]      && OPTS="$OPTS --timeline"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
 [ -n "${VIZ_LAYOUT:-}" ]        && OPTS="$OPTS --viz-layout $VIZ_LAYOUT"
 case "${TIME_SPANS:-0}" in

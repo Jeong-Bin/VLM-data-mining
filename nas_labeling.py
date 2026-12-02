@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NAS 원본 클립 라벨링 - gui_server.py 의 [NAS 라벨링] 탭 백엔드.
+"""NAS 원본 클립 라벨링 - gui_server.py 의 [라벨링&추론] 탭 백엔드.
 
 NAS 데이터셋의 클립을 하나씩 보며 사람이 직접 라벨을 매기는 기능이다.
 여러 라벨러가 동시에 쓰므로 계정(로그인), 작업 중 표시, 수정 충돌 검사,
@@ -20,7 +20,7 @@ NAS 데이터셋의 클립을 하나씩 보며 사람이 직접 라벨을 매기
                               사람이 검수해 저장해야 라벨(GT)이 된다.
 
 오토라벨 -> 검수: [NAS 추론 결과]에서 실행 하나를 오토라벨로 보내면, 사람 라벨이
-없는 클립마다 모델 답이 "미검수" 오토라벨로 쌓인다. [NAS 라벨링]에서 그 클립을
+없는 클립마다 모델 답이 "미검수" 오토라벨로 쌓인다. [라벨링&추론]에서 그 클립을
 열면 양식이 모델 값으로 채워져 있고, 사람이 고치거나 그대로 저장하면 그 사람의
 라벨이 된다(이력에 from_auto: 실행 이름과 모델 값에서 바꾼 칸). 미검수 오토라벨은
 채점 GT 나 [NAS 추론]의 "라벨링 완료" 범위에 섞이지 않는다.
@@ -574,7 +574,7 @@ class Dataset:
         self.name = cfg.get("display_name") or cfg.get("name", self.id)
         self.nas_path = cfg["nas_path"]
         self.view = cfg.get("view", "camera_front_wide_120fov")
-        # mp4 프레임 속도. [NAS 라벨링]의 ←/→ 한 프레임 이동이 쓴다.
+        # mp4 프레임 속도. [라벨링&추론]의 ←/→ 한 프레임 이동이 쓴다.
         self.fps = float(cfg.get("source_fps") or 30.0)
         # kind: "nas" = NAS 원본(이력이 정본, labels.json 은 결과물),
         #       "local" = pav_sample + test_label_*.json 을 직접 고친다(파일이 정본).

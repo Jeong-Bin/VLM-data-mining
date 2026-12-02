@@ -76,7 +76,9 @@ def build(o: dict, mark=None, clip_ph: bool = False) -> dict:
         labels, notes = _mark_scene(labels, notes, mark)
     menu = E.build_class_menu(labels, notes=notes)
     weather_only = bool(o.get("weather_only"))
-    score = bool(o.get("score", True)) and not weather_only
+    # 점수 단계는 항상 켜져 있다(추론에 끄는 플래그가 없다). 날씨만 추론할 때만 빠진다.
+    # 옛 프롬프트 파일의 "score" 설정은 무시한다.
+    score = not weather_only
     weather = bool(o.get("weather")) or weather_only
     fps = float(o.get("fps") or 2.0)
     n_views = int(o.get("n_views") or 1)
@@ -330,6 +332,7 @@ def trace(o: dict) -> dict:
     originals = _install_marks()
     marked = build(o, mark=_mk, clip_ph=True)
     tree = _parse(marked["text"])
+    out["depths"] = _depths(o)
     out["trace_ok"] = strip_marks(marked["text"]) == plain["text"]
     if not out["trace_ok"]:
         out["tree"] = [plain["text"]]
@@ -357,6 +360,36 @@ def trace(o: dict) -> dict:
     return out
 
 
+# 목록의 들여쓰기(위계)를 정할 때 함께 조립해 보는 설정. 지금 설정에서 빠진 문장도
+# 어디에 들어가는 문장인지 알 수 있게 옵션을 하나씩 켜 본다.
+_DEPTH_VARIANTS = {
+    "main": [{}, {"timeline": 1}, {"video": 0}, {"ego": 1}, {"weather": 1, "weather_tags": 1},
+             {"time_spans": "inline"}, {"unknown": 1}, {"weather_only": 1, "weather_tags": 1}],
+    "recheck": [{}, {"ego": 1}, {"unknown": 1}],
+}
+
+
+def _depths(o: dict) -> dict:
+    """문장 id -> 몇 겹의 문장 안에 들어가는가(0 = 맨 바깥 틀). 자리표시자로 채운 값은
+    "{이름}" 키로 함께 낸다. 여러 설정으로 조립해 가장 얕은 값을 쓴다. 표식을
+    설치한(_install_marks) 뒤에 부른다."""
+    dep: dict[str, int] = {}
+
+    def walk(ns, d):
+        for n in ns:
+            if isinstance(n, dict):
+                key = n["id"] if n["k"] == "s" else "{" + n["id"] + "}"
+                dep[key] = min(dep.get(key, d), d)
+                walk(n["c"], d + (n["k"] == "s"))
+
+    for v in _DEPTH_VARIANTS.get(o.get("kind") or "main", [{}]):
+        try:
+            walk(_parse(build(dict(o, **v), mark=_mk, clip_ph=True)["text"]), 0)
+        except Exception:        # noqa: BLE001  (들여쓰기용이라 실패해도 목록은 그린다)
+            pass
+    return dep
+
+
 def check_preset(p: dict) -> dict:
     """프롬프트 파일(opts, texts, scene_texts)로 조립해 본다. 저장 전에 GUI 가 부른다.
 
@@ -379,11 +412,11 @@ def check_preset(p: dict) -> dict:
             bad.append(f"{what}: 채워지지 않은 {m.group(0)}")
 
     run(dict(base), "저장할 설정")
-    for tl, sc, w, ts, wt, ego in itertools.product([0, 1], [0, 1], [0, 1], [None, "inline"],
-                                                    [0, 1], [0, 1]):
-        run(dict(base, timeline=tl, score=sc, weather=w, time_spans=ts, weather_tags=wt,
+    for tl, w, ts, wt, ego in itertools.product([0, 1], [0, 1], [None, "inline"],
+                                                [0, 1], [0, 1]):
+        run(dict(base, timeline=tl, weather=w, time_spans=ts, weather_tags=wt,
                  ego=ego, weather_only=0, unknown=1),
-            f"timeline={tl} score={sc} weather={w} time_spans={ts} tags={wt} ego={ego}")
+            f"timeline={tl} weather={w} time_spans={ts} tags={wt} ego={ego}")
     for wt in (0, 1):
         run(dict(base, weather_only=1, weather_tags=wt), f"날씨만 추론 tags={wt}")
     import edge_case_mining as E
@@ -401,11 +434,11 @@ def check() -> dict:
     leftover = re.compile(r"\{(" + "|".join(sorted(known)) + r")\}")
     n = 0
     bad = []
-    combos = itertools.product([0, 1], [0, 1], [0, 1], [None, "inline", "followup"],
+    combos = itertools.product([0, 1], [0, 1], [None, "inline", "followup"],
                                [0, 1], [0, 1])
-    for tl, sc, w, ts, wt, ego in combos:
+    for tl, w, ts, wt, ego in combos:
         for kind in ("main", "followup"):
-            o = dict(timeline=tl, score=sc, weather=w, time_spans=ts, weather_tags=wt,
+            o = dict(timeline=tl, weather=w, time_spans=ts, weather_tags=wt,
                      ego=ego, unknown=1, kind=kind)
             t = build(o)["text"]
             n += 1

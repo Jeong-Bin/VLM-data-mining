@@ -57,7 +57,7 @@ CLIP_SOURCE = None
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
-# [NAS 라벨링] 탭 (nas_labeling.LabelingService). main() 에서 만든다.
+# [라벨링&추론] 탭 (nas_labeling.LabelingService). main() 에서 만든다.
 NL = None
 NL_ERROR = ""
 
@@ -79,7 +79,7 @@ def list_label_files() -> list[str]:
 
 
 def list_eval_label_files() -> list[str]:
-    """채점에 쓸 수 있는 라벨 파일. [NAS 라벨링] 탭의 결과도 고를 수 있다.
+    """채점에 쓸 수 있는 라벨 파일. [라벨링&추론] 탭의 결과도 고를 수 있다.
 
     라벨 편집 탭에는 넣지 않는다 - nas_labels 의 labels.json 은 이력에서 다시
     만들어지는 파일이라 직접 고치면 사라진다.
@@ -1213,16 +1213,58 @@ def write_uuid_file(uuid: str, jid: str) -> Path:
     return p
 
 
-# [NAS 추론] 탭의 추론 범위. 라벨은 [NAS 라벨링] 탭의 저장소에서 읽는다.
+# [라벨링&추론] 탭의 추론 범위. 라벨은 [라벨링&추론] 저장소에서 읽는다.
 #   all     : 데이터셋 전체
 #   labeled : 라벨을 저장한 클립
 #   special : 그중 classes 가 하나라도 있는 클립
-SCOPES = ("all", "labeled", "special")
+#   range   : 라벨링 목록의 클립 번호(#) 범위. "1-10, 15-20" (인쇄 페이지 지정처럼)
+#   uuids   : 적은 uuid 의 클립만 (단일 클립 추론과 같은 방식, 여러 개 가능)
+SCOPES = ("all", "labeled", "special", "range", "uuids")
 SCOPE_DIR = GUI_DIR / "scope"
+RANGE_MAX_PARTS = 200
+
+
+def parse_clip_range(spec: str, n: int) -> list[int]:
+    """"1-10, 15-20, 33" -> 0부터 센 클립 위치(오름차순, 중복 없음).
+
+    번호는 라벨링 목록의 # 과 같다(1부터, 청크 순). n 은 데이터셋 클립 수."""
+    spec = (spec or "").replace("~", "-").replace("–", "-")
+    parts = [p.strip() for p in spec.split(",") if p.strip()]
+    if not parts:
+        raise ValueError("클립 번호 범위를 적으세요 (예: 1-10, 15-20)")
+    if len(parts) > RANGE_MAX_PARTS:
+        raise ValueError(f"범위는 {RANGE_MAX_PARTS}개까지 적을 수 있습니다")
+    out: set[int] = set()
+    for p in parts:
+        m = re.fullmatch(r"(\d+)\s*(?:-\s*(\d+))?", p)
+        if not m:
+            raise ValueError(f"범위를 읽을 수 없습니다: '{p}' (예: 1-10, 15-20)")
+        a = int(m.group(1))
+        b = int(m.group(2)) if m.group(2) else a
+        if a < 1 or b < a:
+            raise ValueError(f"잘못된 범위: '{p}' - 1 이상, 앞 번호 <= 뒤 번호")
+        if b > n:
+            raise ValueError(f"'{p}': 이 데이터셋의 클립은 {n:,}번까지입니다")
+        out.update(range(a - 1, b))
+    return sorted(out)
+
+
+def parse_uuid_list(text: str) -> list[str]:
+    """쉼표/공백/줄바꿈으로 나눈 uuid 목록(적은 순서, 중복 없음)."""
+    seen, out = set(), []
+    for u in re.split(r"[,\s]+", text or ""):
+        if u and u not in seen:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]{6,80}", u):
+                raise ValueError(f"uuid 로 읽을 수 없습니다: '{u[:40]}'")
+            seen.add(u)
+            out.append(u)
+    if not out:
+        raise ValueError("추론할 uuid 를 적으세요")
+    return out
 
 
 def scope_dataset(data):
-    """--data 값에 해당하는 [NAS 라벨링] 데이터셋. 없으면 None.
+    """--data 값에 해당하는 [라벨링&추론] 데이터셋. 없으면 None.
 
     "nas" 는 기본 NAS(NVIDIA) 데이터라 등록 목록에서 카메라 폴더가 같은 것을
     찾는다. "local"(pav_sample)은 라벨 저장소가 따로 없어 범위를 쓰지 않는다.
@@ -1257,8 +1299,12 @@ def scope_info(data) -> dict:
                 "reason": ("NAS 라벨링이 꺼져 있습니다" if NL is None
                            else "이 데이터에는 라벨 저장소가 없습니다")}
     lists = scope_lists(ds)
+    # 범위 지정(#)은 클립 목록(인덱스)이 있어야 번호를 uuid 로 바꿀 수 있다.
+    ds.start_index()
     return {"supported": True, "dataset": ds.id, "name": ds.name,
-            "labeled": len(lists["labeled"]), "special": len(lists["special"])}
+            "labeled": len(lists["labeled"]), "special": len(lists["special"]),
+            "clips": len(ds.order) if ds.order is not None else None,
+            "index_state": ds.index_state}
 
 
 def write_scope_file(opts: dict, jid: str):
@@ -1274,10 +1320,27 @@ def write_scope_file(opts: dict, jid: str):
     if scope == "all":
         return None
     ds = scope_dataset(opts.get("data"))
-    if ds is None:
+    if scope == "uuids":
+        uuids = parse_uuid_list(opts.get("scope_uuids") or "")
+        # 라벨 저장소가 있는 데이터면 없는 uuid 를 미리 알려 준다 - 스크립트는
+        # 없는 uuid 를 조용히 건너뛰어, 다 틀리면 빈 결과 폴더만 남는다.
+        if ds is not None and ds.order is not None:
+            bad = [u for u in uuids if u not in ds.pos]
+            if bad:
+                raise ValueError(f"{ds.name} 에 없는 uuid {len(bad)}개: "
+                                 + ", ".join(bad[:3]) + (" ..." if len(bad) > 3 else ""))
+    elif ds is None:
         raise ValueError(scope_info(opts.get("data"))["reason"]
-                         + " - 추론 범위를 '전체'로 두세요")
-    uuids = scope_lists(ds)[scope]
+                         + " - 추론 범위를 '전체'나 'uuid 지정'으로 두세요")
+    elif scope == "range":
+        if ds.order is None:
+            ds.start_index()
+            raise ValueError(f"{ds.name} 의 클립 목록을 만드는 중입니다 "
+                             f"({ds.index_state}) - 잠시 뒤 다시 실행하세요")
+        uuids = [ds.order[i] for i in parse_clip_range(opts.get("scope_range") or "",
+                                                       len(ds.order))]
+    else:
+        uuids = scope_lists(ds)[scope]
     if opts.get("limit_clips"):
         uuids = uuids[:int(opts["limit_clips"])]
     if not uuids:
@@ -1289,8 +1352,17 @@ def write_scope_file(opts: dict, jid: str):
     return p
 
 
+def write_preset_snapshot(name: str, jid: str) -> Path:
+    """추론에 쓸 프롬프트 파일의 사본(gui/scope/<작업ID>.prompt.json)."""
+    d = load_preset(name)
+    SCOPE_DIR.mkdir(parents=True, exist_ok=True)
+    p = SCOPE_DIR / f"{jid}.prompt.json"
+    p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
+
+
 def write_gt_snapshot(opts: dict, jid: str, keep=None):
-    """NAS 추론의 GT - 그 데이터셋의 [NAS 라벨링] 라벨 사본. 없으면 None.
+    """NAS 추론의 GT - 그 데이터셋의 [라벨링&추론] 라벨 사본. 없으면 None.
 
     안 넘기면 edge_case_mining 기본값(config.LABELS_JSON, NVIDIA 라벨)이 GT 라
     다른 데이터셋의 클립은 전부 GT:- 로 그려진다. 작업을 시작한 순간의 사본을
@@ -1327,7 +1399,7 @@ _LABEL_UUIDS: dict[str, tuple[float, frozenset]] = {}
 
 
 def _nl_dataset_of(path: Path):
-    """라벨 파일이 [NAS 라벨링] 결과(nas_labels/<id>/labels.json)면 그 데이터셋."""
+    """라벨 파일이 [라벨링&추론] 결과(nas_labels/<id>/labels.json)면 그 데이터셋."""
     if NL is None:
         return None
     for ds in NL.datasets.values():
@@ -1337,7 +1409,7 @@ def _nl_dataset_of(path: Path):
 
 
 def read_label_doc(name: str) -> dict:
-    """라벨 파일 내용. [NAS 라벨링] 결과면 이력에서 최신으로 맞춘 뒤 읽는다."""
+    """라벨 파일 내용. [라벨링&추론] 결과면 이력에서 최신으로 맞춘 뒤 읽는다."""
     p = ROOT / name
     ds = _nl_dataset_of(p)
     if ds is not None:
@@ -1380,7 +1452,7 @@ def labels_with_uuid(uuid: str) -> list[str]:
 
 
 def single_auto_labels(opts: dict, hits: list[str]):
-    """자동 선택: 데이터에 맞는 [NAS 라벨링] 결과 > 기본 라벨 > 가장 최근 파일."""
+    """자동 선택: 데이터에 맞는 [라벨링&추론] 결과 > 기본 라벨 > 가장 최근 파일."""
     if not hits:
         return None
     pref = []
@@ -1474,10 +1546,10 @@ def parse_gpus(spec) -> list[int] | None:
     return gpus
 
 
-# 오토라벨: [NAS 추론 결과]의 실행 하나를 [NAS 라벨링]의 미검수 오토라벨로 보낸다.
+# 오토라벨: [NAS 추론 결과]의 실행 하나를 [라벨링&추론]의 미검수 오토라벨로 보낸다.
 # 대상 데이터셋은 그 실행의 --data 로 정한다(local = pav_sample 은 라벨 저장소가 없다).
 def autolabel_target(name: str):
-    """실행 이름 -> (실행 폴더, [NAS 라벨링] 데이터셋, 모델 id). 안 되면 ValueError."""
+    """실행 이름 -> (실행 폴더, [라벨링&추론] 데이터셋, 모델 id). 안 되면 ValueError."""
     d = RESULTS / name
     if not name or not d.is_dir() or not _safe_under(RESULTS, d):
         raise ValueError("없는 실행: " + name)
@@ -1491,7 +1563,7 @@ def autolabel_target(name: str):
                                 else "nas")
     ds = scope_dataset(data)
     if ds is None:
-        raise ValueError(f"이 실행의 데이터({data})에는 [NAS 라벨링] 저장소가 없습니다")
+        raise ValueError(f"이 실행의 데이터({data})에는 [라벨링&추론] 저장소가 없습니다")
     return d, ds, argv.get("model") or ""
 
 
@@ -1598,7 +1670,7 @@ PRESET_FORMAT = 1
 # 파일 이름 - 글자(한글 포함)·숫자·_ - . 공백. 경로 문자는 받지 않는다.
 _PRESET_NAME = re.compile(r"[\w\-. ]{1,80}")
 # 화면이 보내는 설정 중 파일에 남기는 것.
-PRESET_OPTS = ("scene", "ego", "score", "weather", "weather_tags", "weather_only",
+PRESET_OPTS = ("scene", "ego", "weather", "weather_tags", "weather_only",
                "unknown", "timeline", "time_spans", "camera", "fps", "span", "video")
 
 
@@ -1831,6 +1903,15 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     ts = opts.get("time_spans")
     if ts in ("inline", "followup") and not opts.get("difficulty_only"):
         cmd += ["--time-spans", ts]
+    # 1단계를 시간순 서술로(--timeline). 프롬프트 파일의 "시간순 서술" 설정을
+    # 불러오면 화면이 이 칸을 그 값으로 맞춘다.
+    if opts.get("timeline") and not opts.get("difficulty_only"):
+        cmd += ["--timeline"]
+    # 저장된 프롬프트([프롬프트] 탭에서 저장한 파일)로 추론한다. 실행 순간의 사본을
+    # 넘긴다 - 도중에 파일을 고쳐도 한 실행 안의 프롬프트가 섞이지 않고, 이름에
+    # 공백이 있어도 스크립트 인자가 갈라지지 않는다.
+    if opts.get("prompt_preset"):
+        cmd += ["--prompt-preset", str(write_preset_snapshot(opts["prompt_preset"], jid))]
     # 어텐션 기록(시각화의 공간/시간 히트맵). 프롬프트와 출력은 그대로다.
     if opts.get("attn_timeline"):
         cmd += ["--attn-timeline"]
@@ -1845,6 +1926,16 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 추론 범위를 좁혔으면(라벨링 완료 / Special만) 끝나고 그 라벨로 채점한다.
     # 채점 라벨은 시각화 GT 로도 쓰이므로 --gt-labels 는 따로 넘기지 않는다.
     keep = scope_file.read_text(encoding="utf-8").split() if scope_file else None
+    # 범위 지정 / uuid 지정은 라벨이 없는 클립이 섞인다. 라벨이 있는 클립으로만
+    # 채점하고(남은 클립은 채점에서 빠진다), 하나도 없으면 채점 없이 GT 만 넘긴다.
+    if keep and opts.get("scope") in ("range", "uuids"):
+        ds = scope_dataset(opts.get("data"))
+        if ds is not None:
+            with ds.lock:
+                ds._sync()
+                keep = [u for u in keep if u in ds.labels] or None
+        else:
+            keep = None
     gt_file = write_gt_snapshot(opts, jid, keep) if nas and not single else None
     if gt_file is not None:
         cmd += ["--eval-labels" if keep else "--gt-labels", str(gt_file)]
@@ -1860,7 +1951,25 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     return cmd
 
 
+def preset_run_options(d: dict) -> dict:
+    """프롬프트 파일의 설정 -> 작업 옵션. [라벨링&추론]의 추론은 이 옵션을 화면 칸 대신
+    파일에서 읽는다(화면의 presetRunOpts 와 같은 규칙, 기본값은 prompt_preview.build 와 같다)."""
+    o = d.get("opts") or {}
+    only = bool(o.get("weather_only"))
+    return {"use_egomotion": o.get("ego", True) is not False,
+            "difficulty": bool(o.get("weather")) or only,
+            "difficulty_only": only,
+            "weather_tags": bool(o.get("weather_tags")),
+            "unknown_classes": bool(o.get("unknown")),
+            "time_spans": o.get("time_spans") or "",
+            "timeline": bool(o.get("timeline"))}
+
+
 def start_job(opts: dict) -> dict:
+    if opts.get("options_from_preset"):
+        if not opts.get("prompt_preset"):
+            raise ValueError("추론할 프롬프트를 고르세요")
+        opts = dict(opts, **preset_run_options(load_preset(opts["prompt_preset"])))
     jid = datetime.now().strftime("%Y%m%d_%H%M%S")
     cmd = build_command(opts, jid)
     log_path = ROOT / "gui" / "jobs" / f"{jid}.log"
@@ -2048,7 +2157,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- 접근 제한 ---
     # GUI 는 로그인해야 쓸 수 있다. 첫 화면이 로그인 / 계정 만들기이고(계정은
-    # [NAS 라벨링] 계정과 같다 - nas_labels/users.json), 로그인하지 않은 요청은
+    # [라벨링&추론] 계정과 같다 - nas_labels/users.json), 로그인하지 않은 요청은
     # 페이지 껍데기와 로그인 API 말고는 막는다. 로그인한 뒤:
     #   이 서버 자신(127.0.0.1, ssh 터널 포함) -> 모든 탭
     #   사내망(--host 0.0.0.0) 직접 접속        -> NAS 라벨링 탭만(관리자면 전부)

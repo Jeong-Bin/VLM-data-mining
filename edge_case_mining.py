@@ -17,6 +17,7 @@ Usage (보통은 run_labeled_8b.sh / run_nas_nvidia_8b.sh 가 샤드를 나눠 �
 import argparse
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -502,11 +503,9 @@ def build_nureasoning_prompt(class_menu: str,
         # (이 분해에 쓴 대조군 C/D 와, 절차만 말하는 v2 헤더 옵션은 쓰지 않아
         # 2026-10-23 에 지웠다.)
         # 3단계에서 영향 여부를 빼서 그 판단은 5단계 점수에서만 한다.
-        behavior_use = (PT.P_FACT_USE_SCORED
-                        if score_classes and score_groups(labels or [])
-                        else PT.P_FACT_USE_UNSCORED)
-        fact_block += fill(PT.P_FACT_BLOCK, behavior_use=behavior_use,
-                           behavior_facts=behavior_facts)
+        # 쓰임("for the scores in step 5")은 문장에 박아 둔다 - 점수 단계는 항상
+        # 있고, 점수가 없는 날씨만 추론은 이 블록을 쓰지 않는다(2026-12-02).
+        fact_block += fill(PT.P_FACT_BLOCK, behavior_facts=behavior_facts)
 
     # 묶음(Dynamic object / Driving environment)마다 점수 하나. 묶음과 그
     # 기준표는 labels(scene_category.json)와 constrained_tier.GROUP_RUBRICS
@@ -1238,6 +1237,34 @@ def _file_sha(path, n=10):
         return None
 
 
+PROMPT_PRESET_NAME = "prompt_preset.json"
+
+
+def apply_prompt_preset(path) -> dict:
+    """[프롬프트] 탭에서 저장한 파일의 문장(texts)으로 이 프로세스의 프롬프트
+    상수를 바꾼다. 파일은 그대로다. 반환: 파일 내용(scene_texts 는 호출한 쪽이
+    클래스 목록에 입힌다)."""
+    p = Path(path)
+    if not p.is_file():
+        raise SystemExit(f"[error] --prompt-preset: 파일이 없습니다: {p}")
+    d = json.loads(p.read_text(encoding="utf-8"))
+    import prompt_preview as PP
+    PP.apply_texts(d.get("texts") or {})
+    print(f"[info] prompt preset: {d.get('name') or p.stem} "
+          f"(문장 {len(d.get('texts') or {})}개, 분류 체계 문장 "
+          f"{len(d.get('scene_texts') or {})}개 바꿈, {_preset_tag(p)})", flush=True)
+    return d
+
+
+def _preset_tag(path) -> str:
+    """프롬프트 파일의 이름@문장 지문(저장 시각 등 메타는 빼고 문장만)."""
+    import hashlib
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    body = json.dumps({"texts": d.get("texts") or {}, "scene_texts": d.get("scene_texts") or {}},
+                      sort_keys=True, ensure_ascii=False)
+    return f"{d.get('name') or Path(path).stem}@{hashlib.sha256(body.encode()).hexdigest()[:12]}"
+
+
 def _config_key(args, n_views=1, prompt_sha=None) -> dict:
     """run_config.json 의 "key" - 이 실행의 결과를 결정하는 설정.
 
@@ -1308,6 +1335,10 @@ def _config_key(args, n_views=1, prompt_sha=None) -> dict:
         "group": args.group,
         "num_shards": args.num_shards,
     }
+    # 저장된 프롬프트로 돌린 실행에만 붙인다 - 이름과 문장 내용의 지문.
+    # 1차 프롬프트 변화는 prompt_sha 가 잡지만 2차 확인 문장 등은 못 잡는다.
+    if getattr(args, "prompt_preset", None):
+        key["prompt_preset"] = _preset_tag(args.prompt_preset)
     # 데이터셋 id 로 고른 실행에만 붙인다. --data nas / local 실행의 key 는
     # 그대로여야 옛 실행을 --resume 으로 이어받을 수 있다.
     if DATASET:
@@ -1580,6 +1611,12 @@ if __name__ == "__main__":
                     help=f"정답 라벨 json (기본 {LABELS_JSON.name}, config.py "
                          "에서 정함). 시각화 패널에 GT 와 Pred 를 나란히 "
                          "그린다. 라벨에 없는 클립은 Pred 만 그린다.")
+    ap.add_argument("--prompt-preset", default=None, metavar="FILE",
+                    help="[프롬프트] 탭에서 저장한 프롬프트 파일(prompt_presets/*.json). "
+                         "파일의 문장(texts, scene_texts)으로 프롬프트를 바꿔 추론한다. "
+                         "옵션(egomotion, 날씨 등)은 이 명령의 플래그를 따른다 - 파일의 "
+                         "설정은 GUI 가 추론 패널 칸을 채울 때만 쓴다. 사본이 실행 "
+                         "폴더에 prompt_preset.json 으로 남는다.")
     ap.add_argument("--timeline", action="store_true",
                     help="1단계(Scene Description)를 시간순 서술로 바꾼다 "
                          "(기본 off). 20초 안에 사건이 둘 이상일 때 뒤 사건이 "
@@ -1702,14 +1739,22 @@ if __name__ == "__main__":
                          "데이터셋을 따른다.")
     args = ap.parse_args()
 
+    # 저장된 프롬프트의 문장으로 바꾼다. 무엇이든 프롬프트를 만들기 전에 해야
+    # 지문(prompt_sha)과 실제 추론이 같은 글을 본다.
+    PRESET = apply_prompt_preset(args.prompt_preset) if args.prompt_preset else None
+
     # 프레임 소스를 먼저 정한다 - 이후 list_scene_uuids 등이 이걸 본다.
     _src = set_clip_source(args.data)
     if _src is not None:
         print(f"[data] {args.data} -> {_src.kind}", flush=True)
     # 없는 라벨을 읽으려 들면 클립마다 실패하거나 빈 값이 프롬프트에 들어간다.
-    if DATASET and args.use_egomotion and not DATASET["egomotion"]:
-        raise SystemExit(f"[error] {DATASET['id']} 에는 egomotion 라벨이 없습니다. "
-                         f"--use-egomotion 을 빼세요.")
+    # egomotion 이 없는 데이터셋이어도 멈추지 않는다 - 추론은 시작하고, egomotion 을
+    # 쓰는 프롬프트인데 클립에 egomotion 이 없으면 그 클립을 에러로 넘긴다
+    # (qwen_runner.run_clip_inference). 이 데이터셋은 모든 클립이 그렇게 된다.
+    ego_available = not (DATASET and not DATASET["egomotion"])
+    if args.use_egomotion and not ego_available:
+        print(f"[warn] {DATASET['id']} 에는 egomotion 라벨이 없습니다 - "
+              f"--use-egomotion 이라 모든 클립이 에러로 넘어갑니다", flush=True)
     # 파일이 없으면 클립마다 사실이 빠진 채 조용히 돌아간다.
     if (DATASET and args.use_egomotion and DATASET["ego_path"]
             and not Path(DATASET["ego_path"]).exists()):
@@ -1795,7 +1840,11 @@ if __name__ == "__main__":
     # 클래스->묶음 표를 여기서 한 번 넘겨 둔다.
     VZ.load_scenario_map(SCENE_JSON)
     n_special = sum(1 for l in labels if not l["is_normal"])
-    class_menu = build_class_menu(labels, notes=load_menu_notes(SCENE_JSON))
+    menu_notes = load_menu_notes(SCENE_JSON)
+    if PRESET and PRESET.get("scene_texts"):
+        import prompt_preview as _PP
+        labels, menu_notes = _PP._scene_overrides(labels, menu_notes, PRESET["scene_texts"])
+    class_menu = build_class_menu(labels, notes=menu_notes)
     print(f"[info] labels: {SCENE_JSON.name} - {n_special} special classes")
     print(f"[info] sensor facts: egomotion={'ON' if args.use_egomotion else 'OFF'}")
     _views = views_for(args.single_view)
@@ -1904,6 +1953,10 @@ if __name__ == "__main__":
     if args.shard_id == 0:
         save_run_config(args, Path(args.out).parent, n_views=len(_views),
                         prompt_sha=prompt_sha)
+        # 2차 확인(recheck_missed)과 나중에 다시 보는 사람이 같은 문장을 읽게 둔다.
+        if args.prompt_preset:
+            shutil.copyfile(args.prompt_preset,
+                            Path(args.out).parent / PROMPT_PRESET_NAME)
     if args.dry_run:
         for u in uuids[:3]:
             c = sample_clip_frames(u, fps=args.clip_fps,
@@ -1925,6 +1978,7 @@ if __name__ == "__main__":
     run_clip_inference(uuids, labels, class_menu,
                        model_id=args.model, out_csv=args.out,
                        use_egomotion=args.use_egomotion,
+                       ego_available=ego_available,
                        want_margin=args.margin,
                        score_classes=args.score_classes,
                        weather=args.weather,

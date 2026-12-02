@@ -217,13 +217,9 @@ P_INFLUENCE_REF = "; how much it changed the driving is scored\nseparately in st
 # --- 자차 주행 정보 --------------------------------------------------------
 P_FACT_BLOCK = """
 HOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle sensors, not a
-guess - use this for step 2 and {behavior_use}):
+guess - use this for step 2 and for the scores in step 5):
 {behavior_facts}
 """
-
-P_FACT_USE_SCORED = "for the scores in step 5"
-
-P_FACT_USE_UNSCORED = "for nothing else"
 
 P_BEHAVIOR_HINT = """
    The measured ego behaviour above says what the vehicle did, not

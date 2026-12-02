@@ -86,6 +86,8 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --viz-normal           Normal 클립을 시각화 -> viz/normal/score_N/    [VIZ_NORMAL=1]
   --viz-special          Special 클립을 시각화 -> viz/special/score_N/  [VIZ_SPECIAL=1]
   --timeline             1단계를 시간순 서술로 (기본 off)            [TIMELINE=1]
+  --prompt-preset FILE   [프롬프트] 탭에서 저장한 프롬프트 파일로 추론
+                         (prompt_presets/*.json, 경로에 공백 없이)  [PROMPT_PRESET]
   --memo "TEXT"          이 실행이 무엇을 시험하는지 한 줄 메모.
                          evaluation.log 머리에 [info] MEMO 로 찍힌다      [MEMO]
   --use-egomotion        egomotion 사실(자차 행동 요약)을 주입 (기본 off) [USE_EGOMOTION=1]
@@ -170,6 +172,8 @@ while [ $# -gt 0 ]; do
     --viz-normal)        VIZ_NORMAL=1 ;;
     --viz-special)       VIZ_SPECIAL=1 ;;
     --timeline)          TIMELINE=1 ;;
+    --prompt-preset=*)   PROMPT_PRESET="${1#*=}" ;;
+    --prompt-preset)     shift; PROMPT_PRESET="${1:-}" ;;
     --memo=*)            MEMO="${1#*=}" ;;
     --memo)              shift; MEMO="${1:-}" ;;
     --use-egomotion)     USE_EGOMOTION=1 ;;
@@ -398,6 +402,7 @@ esac
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
 [ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
+[ -n "${PROMPT_PRESET:-}" ]     && OPTS="$OPTS --prompt-preset $PROMPT_PRESET"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
 [ -n "${VIZ_LAYOUT:-}" ]        && OPTS="$OPTS --viz-layout $VIZ_LAYOUT"
 case "${TIME_SPANS:-0}" in
@@ -509,6 +514,10 @@ try:
 except Exception:
     print(0)
 " "$f")))
+    done
+    # egomotion 이 없어 에러로 넘긴 클립은 결과 행이 없다 - 목록 파일로 센다.
+    for f in "${RUN_DIR}"/egomotion_missing_*.txt; do
+      [ -f "$f" ] && done_n=$((done_n + $(wc -l < "$f")))
     done
     [ "$done_n" -lt 0 ] && done_n=0
     printf "\r[progress] %d/%d clips  (%d shard(s) running)   " \

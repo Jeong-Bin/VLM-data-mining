@@ -454,6 +454,7 @@ def run_clip_inference(uuids, labels, class_menu,
                        model_id="Qwen/Qwen3-VL-8B-Instruct",
                        out_csv="clip_results.csv",
                        use_egomotion=False,
+                       ego_available=True,
                        single_view=True,
                        fps=CLIP_FPS, max_frames=CLIP_MAX_FRAMES,
                        max_long_side=CLIP_MAX_LONG_SIDE,
@@ -533,6 +534,12 @@ def run_clip_inference(uuids, labels, class_menu,
     # 영상을 못 읽어 모델에 넣지 않은 클립. 파싱 실패와 따로 센다 - 둘은
     # 원인도 대처도 다르다(이쪽은 --resume 으로 다시 돌릴 대상이다).
     n_no_frames = n_partial = 0
+    # egomotion 을 쓰는 프롬프트인데 그 클립에 egomotion 이 없으면 에러로 처리한다.
+    # 결과 CSV 에는 행을 쓰지 않는다 - 실패 행은 verdict 칸이 Normal 로 채워져 채점과
+    # 분포 집계에 가짜 Normal 로 섞인다. 행이 없으면 채점은 "결과에 없음" 으로 경고하고
+    # --resume 은 다시 시도할 대상으로 본다. 목록은 egomotion_missing_<결과 CSV 이름>.txt 에 남긴다.
+    no_ego = []
+    no_ego_path = Path(out_csv).with_name(f"egomotion_missing_{Path(out_csv).stem}.txt")
     viz_path = Path(viz_dir) if viz_dir else None
     if viz_path:
         viz_path.mkdir(parents=True, exist_ok=True)
@@ -585,6 +592,19 @@ def run_clip_inference(uuids, labels, class_menu,
         pbar = tqdm(uuids, total=len(uuids), unit="clip", dynamic_ncols=True,
                     mininterval=1.0, smoothing=0.1)
         for uuid in pbar:
+            # egomotion 이 없으면 영상을 읽기 전에 에러로 넘긴다(읽는 데 수 초가 든다).
+            ego_ch = None
+            if use_egomotion:
+                ego_ch = ego_clip_behavior(uuid) if ego_available else None
+                if ego_ch is None:
+                    no_ego.append(uuid)
+                    with open(no_ego_path, "a", encoding="utf-8") as fe:
+                        fe.write(uuid + "\n")
+                    if len(no_ego) <= 20:
+                        tqdm.write(f"[error] {uuid}: egomotion 없음 - egomotion 을 쓰는 "
+                                   f"프롬프트라 추론하지 않음"
+                                   + (" (이후는 끝에 개수만 알림)" if len(no_ego) == 20 else ""))
+                    continue
             clip = sample_clip_frames(uuid, fps=fps, max_frames=max_frames,
                                       max_long_side=max_long_side, views=views)
             images = [im for _, _, im in clip["frames"]]
@@ -617,7 +637,9 @@ def run_clip_inference(uuids, labels, class_menu,
                 continue
 
             # egomotion 은 클립 전 구간을 요약한다 (시간축 정렬).
-            behavior, ego = build_clip_ego_facts(uuid, use_egomotion)
+            # 위에서 이미 계산한 요약을 쓴다(같은 계산을 두 번 하지 않는다).
+            behavior, ego = ((describe_clip_behavior(ego_ch), ego_ch) if use_egomotion
+                             else build_clip_ego_facts(uuid, use_egomotion))
 
             prompt = build_nureasoning_prompt(
                 class_menu, labels, behavior_facts=behavior,
@@ -793,9 +815,12 @@ def run_clip_inference(uuids, labels, class_menu,
                     viz_cat_counts.update(targets)
 
     dt = time.time() - t_start
-    n = max(len(uuids), 1)
-    print(f"\n[clip] done: {len(uuids)} clips in {dt/60:.1f} min "
+    n = max(len(uuids) - len(no_ego), 1)
+    print(f"\n[clip] done: {len(uuids) - len(no_ego)} clips in {dt/60:.1f} min "
           f"({dt/n:.1f} s/clip)")
+    if no_ego:
+        print(f"[ERROR] egomotion 없음 {len(no_ego):,}개 클립은 추론하지 않았다 "
+              f"(egomotion 을 쓰는 프롬프트) - 목록: {no_ego_path}")
     if n_parse_fail:
         print(f"[warn] JSON parse failed on {n_parse_fail} clips")
     if n_no_frames or n_partial:
