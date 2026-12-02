@@ -38,14 +38,14 @@ python3 -m zipfile -c ~/client-$(cat client/VERSION).zip client/  # 2. 배포 �
    - Linux / macOS: 이미 있음
 
 2. **서버 접속 권한** — 아래 둘 중 하나
-   - 비밀번호: 실행할 때마다 서버(`etri@10.254.82.103`) 비밀번호를 2번 입력 (기동 확인 1회 + 터널 1회)
+   - 비밀번호: 실행할 때마다 서버(`etri@10.254.82.152`) 비밀번호를 2번 입력 (기동 확인 1회 + 터널 1회)
    - SSH 키(권장, 비밀번호 없이 접속) — 아래 "SSH 키 등록" 참고
 
 3. **사내망 / VPN** 연결 상태여야 한다.
 
 ## [필수!] SSH 키 등록 (PC마다 최초 1회)
 
-키를 등록하면 GUI를 열 때마다 **서버**(`etri@10.254.82.103`, SSH 포트 **22**)의 비밀번호를
+키를 등록하면 GUI를 열 때마다 **서버**(`etri@10.254.82.152`, SSH 포트 **22**)의 비밀번호를
 넣지 않아도 된다. 등록할 때 한 번만 서버 비밀번호를 입력한다.
 
 - NAS 비밀번호나 GUI 로그인 계정과는 상관없다. GUI 로그인(아이디/비밀번호)은 키를 등록해도 그대로 한다.
@@ -60,7 +60,7 @@ python3 -m zipfile -c ~/client-$(cat client/VERSION).zip client/  # 2. 배포 �
 ssh-keygen -t ed25519
 
 # 2. 공개키를 서버에 등록 (서버 비밀번호 1회 입력)
-Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | ssh -p 22 etri@10.254.82.103 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | ssh -p 22 etri@10.254.82.152 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 ```
 
 처음 접속하면 `Are you sure you want to continue connecting (yes/no)?` 가 나온다 — `yes` 를 입력한다.
@@ -70,14 +70,14 @@ Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | ssh -p 22 etri@10.254.82.10
 ```cmd
 ssh-keygen -t ed25519
 
-type %USERPROFILE%\.ssh\id_ed25519.pub | ssh -p 22 etri@10.254.82.103 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+type %USERPROFILE%\.ssh\id_ed25519.pub | ssh -p 22 etri@10.254.82.152 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
 ```
 
 ### Linux / macOS — 터미널
 
 ```bash
 ssh-keygen -t ed25519                      # 질문 3개 전부 엔터
-ssh-copy-id -p 22 etri@10.254.82.103       # 서버 비밀번호 1회 입력
+ssh-copy-id -p 22 etri@10.254.82.152       # 서버 비밀번호 1회 입력
 ```
 
 ### 확인
@@ -85,7 +85,7 @@ ssh-copy-id -p 22 etri@10.254.82.103       # 서버 비밀번호 1회 입력
 비밀번호를 묻지 않고 `key-ok` 가 나오면 성공이다.
 
 ```
-ssh -p 22 etri@10.254.82.103 "echo key-ok"
+ssh -p 22 etri@10.254.82.152 "echo key-ok"
 ```
 
 비밀번호를 여전히 묻는다면 2번(등록)이 안 된 것이다. 2번을 다시 실행한다
@@ -122,7 +122,7 @@ ssh -p 22 etri@10.254.82.103 "echo key-ok"
 
 | 항목 | 기본값 |
 |---|---|
-| 서버 | `etri@10.254.82.103` |
+| 서버 | `etri@10.254.82.152` |
 | 서버의 코드 위치 | `/home/etri/workplace/VLM-data-mining` (`REMOTE_DIR`) |
 | SSH 포트 | `22` (92.108 서버는 1024) |
 | GUI 포트 | `8000` |

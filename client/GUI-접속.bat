@@ -25,9 +25,9 @@ rem  chcp 65001 itself stays, so Korean output from the server displays.
 rem ===========================================================
 
 set "USER=etri"
-set "SERVER=10.254.82.103"
+set "SERVER=10.254.82.152"
 set "REMOTE_DIR=/home/etri/workplace/VLM-data-mining"
-rem 10.254.82.103 uses ssh port 22, 10.254.92.108 uses ssh port 1024.
+rem 10.254.82.152 uses ssh port 22, 10.254.92.108 uses ssh port 1024.
 set "SSH_PORT=22"
 set "RPORT=8000"
 set "LPORT=8000"
