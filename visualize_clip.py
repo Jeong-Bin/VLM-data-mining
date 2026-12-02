@@ -665,8 +665,8 @@ def render_clip_video(src_mp4, result: dict, out_path,
                       max_width: int | None = None,
                       fourcc: str = FOURCC,
                       max_frames: int | None = None,
-                      traj: str | None = None, traj_uuid: str | None = None,
-                      traj_view: str = "camera_front_wide_120fov",
+                      uuid: str | None = None,
+                      view: str = "camera_front_wide_120fov",
                       attn_focus: str | None = None,
                       layout: str = "vertical",
                       ) -> Path | None:
@@ -680,9 +680,7 @@ def render_clip_video(src_mp4, result: dict, out_path,
     히트맵을 덮은 원본을 반씩 나란히 놓는다. 히트맵은 1초 칸마다 바뀐다.
     attn_focus : 히트맵을 그릴 장르(장르 폴더의 그 장르). 없으면 하나뿐인
                  장르, 여럿이면 모두 합친 것("__all__").
-    traj       : "center"|"width" 를 주면 원본 프레임마다 자차 미래 궤적을
-                 그린다. 추론 입력(2fps 40장)과 달리 여기는 원본 605프레임을
-                 모두 쓰므로, 프레임 번호를 그대로 궤적 계산에 넘긴다.
+    uuid, view : 원본 경로가 열리지 않을 때(NAS 청크 zip) 클립 소스에서 꺼낼 클립.
     layout     : "vertical"(기본) 은 영상 아래에 텍스트 패널을, "horizontal" 은
                  영상 오른쪽에 붙인다. 구간 띠는 어느 쪽이든 영상 바로 아래다.
 
@@ -698,8 +696,8 @@ def render_clip_video(src_mp4, result: dict, out_path,
     src_mp4 = str(src_mp4)
     tmp_path = None
     cap = cv2.VideoCapture(src_mp4)
-    if not cap.isOpened() and traj_uuid:
-        tmp_path = _extract_to_temp(traj_view, traj_uuid)
+    if not cap.isOpened() and uuid:
+        tmp_path = _extract_to_temp(view, uuid)
         if tmp_path:
             cap = cv2.VideoCapture(str(tmp_path))
     if not cap.isOpened():
@@ -793,13 +791,6 @@ def render_clip_video(src_mp4, result: dict, out_path,
         """원본에서 프레임을 읽어 패널 위에 얹은 canvas(BGR)를 흘려준다."""
         n = 0
         limit = max_frames or n_total or 10 ** 9
-        draw = None
-        if traj and traj_uuid:
-            try:
-                from trajectory import draw_trajectory
-                draw = draw_trajectory
-            except ImportError:
-                draw = None
         while n < limit:
             ok, frame = cap.read()
             if not ok:
@@ -807,10 +798,6 @@ def render_clip_video(src_mp4, result: dict, out_path,
             if (frame.shape[1], frame.shape[0]) != (vid_w, vid_h):
                 frame = cv2.resize(frame, (vid_w, vid_h),
                                    interpolation=cv2.INTER_AREA)
-            if draw is not None:
-                # 리사이즈 후에 그린다 - 선 두께가 출력 해상도에 맞고,
-                # draw_trajectory 가 캘리브 해상도와의 배율을 알아서 맞춘다.
-                draw(frame, traj_uuid, n, cam=traj_view, mode=traj)
             if spatial is not None:
                 canvas[:vid_h, :vid_w] = frame
                 # 이 프레임 시각이 속한 칸(1초)의 지도를 덮는다.
@@ -944,8 +931,7 @@ def render_clip_result(uuid: str, src_mp4, result: dict, out_dir,
                        extra: dict | None = None,
                        max_frames: int | None = None,
                        gt: dict | None = None,
-                       traj: str | None = None,
-                       traj_view: str = "camera_front_wide_120fov",
+                       view: str = "camera_front_wide_120fov",
                        attn_focus: str | None = None,
                        video_name: str = "clip.mp4",
                        write_json: bool = True,
@@ -965,7 +951,7 @@ def render_clip_result(uuid: str, src_mp4, result: dict, out_dir,
     r["_headline"] = uuid
     video = render_clip_video(src_mp4, r, out_dir / video_name,
                               max_width=max_width, max_frames=max_frames,
-                              traj=traj, traj_uuid=uuid, traj_view=traj_view,
+                              uuid=uuid, view=view,
                               attn_focus=attn_focus, layout=layout)
     js = (save_clip_json(r, out_dir / "result.json", extra=extra)
           if write_json else None)

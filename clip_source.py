@@ -35,7 +35,6 @@ PROFILE_DEFAULTS = {
     "camera_text": "front-wide",          # 프롬프트가 모델에게 말하는 카메라
     "egomotion": True,                    # egomotion 라벨이 있는가
     "ego_file": None,                     # 2Hz 자차 시계열. 없으면 100Hz 라벨을 읽는다
-    "trajectory": True,                   # 궤적을 그릴 캘리브레이션이 있는가
 }
 BUILD_WAIT_S = 900      # 남이 만드는 인덱스를 기다릴 최대 시간
 STALE_LOCK_S = 1800     # 이보다 오래된 락은 죽은 프로세스의 것으로 본다

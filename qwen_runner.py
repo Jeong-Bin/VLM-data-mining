@@ -465,7 +465,6 @@ def run_clip_inference(uuids, labels, class_menu,
                        want_margin=False, score_classes=True,
                        resume=False,
                        weather=False, weather_only=False,
-                       explain_traj=False, traj=None,
                        viz_per_class=None, time_spans=None,
                        attn_timeline=False, weather_tags=False):
     """클립 전체(20초)를 fps 간격으로 넣어 클립 단위로 판정한다 (uuid 하나 = CSV 한 행).
@@ -587,8 +586,7 @@ def run_clip_inference(uuids, labels, class_menu,
                     mininterval=1.0, smoothing=0.1)
         for uuid in pbar:
             clip = sample_clip_frames(uuid, fps=fps, max_frames=max_frames,
-                                      max_long_side=max_long_side, views=views,
-                                      traj=traj)
+                                      max_long_side=max_long_side, views=views)
             images = [im for _, _, im in clip["frames"]]
             # 요청한 장수를 다 읽지 못했으면 모델에 넣지 않는다.
             #
@@ -629,7 +627,6 @@ def run_clip_inference(uuids, labels, class_menu,
                 score_classes=score_classes,
                 weather=weather,
                 weather_only=weather_only,
-                explain_traj=explain_traj,
                 time_spans=(time_spans == "inline"),
                 weather_tags=weather_tags)
             # followup 은 1차 대화(토큰 열 + KV 캐시)를 받아 두었다가 질문을
@@ -784,7 +781,7 @@ def run_clip_inference(uuids, labels, class_menu,
                         # 장르 폴더면 그 장르의 어텐션 히트맵을 그린다.
                         attn_focus=(targets[i] if targets is not None else None),
                         gt=(gt_labels or {}).get(uuid),
-                        traj=traj, traj_view=views[0],
+                        view=views[0],
                         extra={"ego_behavior_measured": behavior,
                                "n_frames_seen": len(images),
                                # 클립 요약이라 한 시점의 속도가 없다 - 구간 범위를 준다

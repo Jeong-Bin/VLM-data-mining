@@ -112,7 +112,6 @@ def build(o: dict, mark=None, clip_ph: bool = False) -> dict:
             menu, labels, behavior_facts=behavior, intro=intro,
             timeline=bool(o.get("timeline")), score_classes=score,
             weather=weather, weather_only=weather_only,
-            explain_traj=bool(o.get("explain_traj")),
             time_spans=(ts == "inline" and not weather_only),
             weather_tags=bool(o.get("weather_tags")) and weather)
     psha = None
@@ -122,7 +121,6 @@ def build(o: dict, mark=None, clip_ph: bool = False) -> dict:
             use_egomotion=bool(o.get("ego", True)), clip_fps=fps, clip_max_frames=frames,
             clip_video_input=as_video, timeline=bool(o.get("timeline")),
             score_classes=score, weather=weather, weather_only=weather_only,
-            explain_traj=bool(o.get("explain_traj")),
             time_spans=(None if weather_only else ts),
             weather_tags=bool(o.get("weather_tags")) and weather)
         psha = E._prompt_fingerprint(ns, labels, menu, n_views)

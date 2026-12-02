@@ -98,7 +98,7 @@ def inference_datasets() -> list[dict]:
         ds = NL.datasets.get(d["id"]) if NL else None
         # 화면 이름. name 은 results/ 폴더 이름(clip_source.results_group)이라 그대로 둔다.
         out.append({"id": d["id"], "name": d.get("display_name") or d.get("name", d["id"]),
-                    "egomotion": bool(d["egomotion"]), "trajectory": bool(d["trajectory"]),
+                    "egomotion": bool(d["egomotion"]),
                     "clips": len(ds.order) if ds and ds.order is not None else None})
     return out
 
@@ -1724,7 +1724,6 @@ def prompt_runs(limit: int = 40) -> list[dict]:
             "frames": pick("clip_max_frames", default=80),
             "video": bool(pick("clip_video_input", "video_input", default=True)),
             "n_views": 1 if pick("single_view", default=True) else 3,
-            "explain_traj": bool(pick("explain_traj", default=False)),
         }
         out.append({"name": rel_run_name(d), "ts": cfg.get("timestamp", ""),
                     "memo": pick("memo", default="") or "",
@@ -1784,9 +1783,8 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
         cmd += ["--scene-json", str(ROOT / opts["scene_json"])]
     if opts.get("use_egomotion"):
         cmd += ["--use-egomotion"]
-    # 궤적 오버레이(--traj / --explain-traj)는 GUI 에서 뺐다(2026-11-24).
-    # 옛 작업 기록의 opts 에 "traj" 가 남아 있어도 넘기지 않는다 - 필요하면
-    # 스크립트를 직접 실행한다.
+    # 궤적 오버레이(--traj / --explain-traj)는 기능째 지웠다(2026-12-02).
+    # 옛 작업 기록의 opts 에 "traj" 가 남아 있어도 넘기지 않는다.
     # 시각화 기본값이 스크립트마다 반대다: labeled_* 는 off(--viz 로 켬),
     # nas_* 는 on(--no-viz 로 끔). 켤 때는 --viz-normal/--viz-special 로
     # 어느 쪽이든 명시적으로 켜지고, 끌 때는 nas_* 에만 --no-viz 가 필요하다.

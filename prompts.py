@@ -187,7 +187,7 @@ P_INTRO_WHAT_VIEWS = ("{n_frames} images in time order from {n_views} "
                       "view, covering roughly {span} seconds of driving")
 
 # --- 과제 설명과 클래스 메뉴 (build_nureasoning_prompt) --------------------
-P_TASK = """{intro}{traj_note}
+P_TASK = """{intro}
 {fact_block}
 Your job is to decide whether this clip contains any edge-case element - a rare
 or unusual road situation - and to name which of the types below it matches.
@@ -229,10 +229,6 @@ P_BEHAVIOR_HINT = """
    The measured ego behaviour above says what the vehicle did, not
    why. Slowing or stopping is routine (signals, junctions, queues),
    so treat it as evidence only when the video shows what caused it."""
-
-P_TRAJ_NOTE = ("\nA green line is drawn on the frames: it marks the "
-               "ego-vehicle's own path over the next {horizon} "
-               "seconds. It is an overlay, not an object in the scene.")
 
 # --- 추론 단계 -------------------------------------------------------------
 P_STEP1 = """1. Scene Description: the road environment and the visible agents or objects.

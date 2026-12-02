@@ -218,7 +218,7 @@ def main():
                  "ego_speed_kmh": r.get("ego_speed_kmh") or None}
         for i, od in enumerate(out_dirs):
             V.render_clip_result(r["uuid"], E.clip_path(view, r["uuid"]), res, od,
-                                 max_width=args.width, traj_view=view,
+                                 max_width=args.width, view=view,
                                  attn_focus=(targets[i] if targets else None),
                                  gt=(gt or {}).get(r["uuid"]), extra=extra,
                                  video_name=args.video_name,

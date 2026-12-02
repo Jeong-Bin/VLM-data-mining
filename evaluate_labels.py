@@ -523,7 +523,6 @@ def log_run_config(run_dir, log):
         f"tier-constraint={_onoff(key.get('constrain_tiers'))}  "
         f"timeline={_onoff(key.get('timeline'))}  "
         f"ego-track={_onoff(key.get('ego_track'))}  "
-        f"traj={key.get('traj') or 'off'}  "
         f"header={key.get('header_style') or 'v1'}  "
         f"cat-scores={_scores_onoff(key)}  "
         f"difficulty={_onoff(key.get('difficulty'))}"

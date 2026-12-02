@@ -33,8 +33,6 @@ from PIL import Image
 AV_ERROR = getattr(av, "AVError", None) or av.FFmpegError
 
 from config import SCENE_JSON as CONFIG_SCENE_JSON, LABELS_JSON
-from trajectory import (TRAJ_HORIZON_S as _TRAJ_HORIZON_S,
-                        TRAJ_ALPHA as _TRAJ_ALPHA)
 import visualize_clip as VZ
 from constrained_tier import (TIER_LABELS, tier_score, scale_text,
                               group_rubric_blocks, group_key,
@@ -373,8 +371,7 @@ def sample_clip_indices(uuid: str, fps: float = CLIP_FPS,
 def sample_clip_frames(uuid: str, fps: float = CLIP_FPS,
                        max_frames: int = CLIP_MAX_FRAMES,
                        max_long_side: int = CLIP_MAX_LONG_SIDE,
-                       views: list[str] | None = None,
-                       traj: str | None = None):
+                       views: list[str] | None = None):
     """클립 하나를 1fps 로 훑어 시간순 프레임 목록을 만든다.
 
     반환: {"frames": [(frame_idx, view, PIL.Image), ...] 시간순,
@@ -399,17 +396,6 @@ def sample_clip_frames(uuid: str, fps: float = CLIP_FPS,
             continue
         per_view[view] = _read_frames_at(src, idxs,
                                          max_long_side=max_long_side)
-    # 자차 미래 궤적을 프레임 위에 그린다. 텍스트로 주던 시공간 정보를
-    # 픽셀로 옮기는 것 - 리사이즈 후에 그려야 선 두께가 입력 해상도에
-    # 맞고, draw_trajectory 가 캘리브 해상도와의 배율을 알아서 맞춘다.
-    if traj:
-        from trajectory import draw_trajectory
-        for view, imgs in per_view.items():
-            for i, im in list(imgs.items()):
-                bgr = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
-                if draw_trajectory(bgr, uuid, i, cam=view, mode=traj):
-                    imgs[i] = Image.fromarray(
-                        cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
     frames = []
     for i in idxs:
         for view in views:
@@ -484,25 +470,14 @@ def build_nureasoning_prompt(class_menu: str,
                              score_classes: bool = True,
                              weather: bool = False,
                              weather_only: bool = False,
-                             explain_traj: bool = False,
                              time_spans: bool = False,
                              weather_tags: bool = False) -> str:
     """nuReasoning 6단계 CoT + 1~10 점수를 요구하는 프롬프트.
 
-    --traj 로 궤적을 그려도 프롬프트에는 그 사실을 알리지 않는다. 알려주는
-    편이 나을 것 같지만 실측은 반대였다(115클립, 설정/라벨 동일, 프롬프트만
-    다름):
-
-      설명 없음  Verdict F1 90.5  micro 0.777  safety MAE 0.296
-      설명 있음  Verdict F1 83.0  micro 0.685  safety MAE 0.339
-
-    6개 축이 모두 나빠졌다. 원인은 "궤적으로 어떤 도로 사용자와 실제로
-    상호작용하는지 보라" 는 문구가 필터로 읽힌 것이다 - 경로 밖의 보행자를
-    특이 요소에서 통째로 빼버려, 놓친 클립 6건 모두 unusual_elements 가
-    비었다. 이 프롬프트는 이미 "지나쳤더라도 클래스에 넣으라" 고 지시하고
-    있어 정면으로 충돌한다. 짧게 줄여도 설명 없는 쪽이 계속 나았다.
-
-    설명을 빼도 모델이 초록 선을 객체로 오신고하는 일은 없었다(실측 0건).
+    입력 프레임에 자차 궤적을 그리는 기능(--traj)과 그것을 프롬프트에 알리는
+    문장(--explain-traj)은 2026-12-02 에 지웠다. 알려 줬을 때 실측(115클립)
+    Verdict F1 이 90.5 -> 83.0 으로 6개 축이 모두 나빠졌다 - "궤적으로
+    상호작용을 보라" 는 문구가 필터로 읽혀 경로 밖 보행자를 빼버렸다.
 
     intro 는 clip_intro() 가 만든 도입부. behavior_facts 는 egomotion 에서
     뽑은 "클립 동안 자차가 어떻게 움직였는가" 문장이며, 논문 2단계(Ego
@@ -532,18 +507,6 @@ def build_nureasoning_prompt(class_menu: str,
                         else PT.P_FACT_USE_UNSCORED)
         fact_block += fill(PT.P_FACT_BLOCK, behavior_use=behavior_use,
                            behavior_facts=behavior_facts)
-
-    # --explain-traj: 프레임에 그려진 초록 선이 무엇인지 한 문장으로 알린다.
-    #
-    # 기본은 알리지 않는 것이다. 예전에 알려 봤다가 6개 축이 모두 나빠졌기
-    # 때문이다(실측 115클립, 위 docstring 참고) - "궤적으로 어떤 도로
-    # 사용자와 실제로 상호작용하는지 보라"는 식으로 쓰자 그 문구가 필터로
-    # 읽혀, 경로 밖 보행자를 특이 요소에서 통째로 빼버렸다.
-    #
-    # 그래서 이 문장은 선이 무엇인지만 말하고, 그것으로 무엇을 하라는 말은
-    # 하지 않는다. 판단 지시를 넣는 순간 그때의 실패가 재현된다.
-    traj_note = (fill(PT.P_TRAJ_NOTE, horizon=f"{_TRAJ_HORIZON_S:g}")
-                 if explain_traj else "")
 
     # 묶음(Dynamic object / Driving environment)마다 점수 하나. 묶음과 그
     # 기준표는 labels(scene_category.json)와 constrained_tier.GROUP_RUBRICS
@@ -789,7 +752,7 @@ def build_nureasoning_prompt(class_menu: str,
                   elements_field=elements_field,
                   fields=tier_fields.rstrip().rstrip(','))
     steps = f"{step1}\n{PT.P_STEP2}\n{step3_head}\n{steps45}"
-    return fill(PT.P_TASK, intro=intro, traj_note=traj_note,
+    return fill(PT.P_TASK, intro=intro,
                 fact_block=fact_block, job_note=job_note,
                 class_menu=class_menu, influence_ref=influence_ref,
                 steps=steps, answer=answer)
@@ -1316,12 +1279,9 @@ def _config_key(args, n_views=1, prompt_sha=None) -> dict:
         # --ego-track(1초 간격 시계열)은 성능을 떨어뜨려 지웠다(2026-10-26).
         # 옛 실행과 --resume 대조가 맞도록 고정값으로 남긴다.
         "ego_track": False,
-        "traj": args.traj,
-        # 궤적 스타일은 trajectory.py 상수가 단일 진실 공급원이다.
-        # 그 값을 여기 박아두어야 나중에 상수를 바꿔도 과거 실행이
-        # 어떤 설정이었는지 되짚을 수 있다.
-        **({"traj_horizon": _TRAJ_HORIZON_S,
-            "traj_alpha": _TRAJ_ALPHA} if args.traj else {}),
+        # 궤적 그리기(--traj)는 지웠다(2026-12-02). 옛 실행과 --resume
+        # 대조가 맞도록 고정값으로 남긴다.
+        "traj": None,
         "use_egomotion": bool(args.use_egomotion),
         # ego_ablation / header_style / use_3dbbox / tiers_elements 는 옵션을
         # 지워(2026-10-23) 값이 하나뿐이다. 옛 실행과 --resume 대조가 맞도록
@@ -1338,7 +1298,8 @@ def _config_key(args, n_views=1, prompt_sha=None) -> dict:
         # 읽는다. 화면 표기만 weather 로 바뀌었다.
         "difficulty_only": bool(args.weather_only),
         "tiers_elements": False,
-        "explain_traj": bool(args.explain_traj),
+        # --explain-traj 도 지웠다(2026-12-02). 위 traj 와 같은 이유로 남긴다.
+        "explain_traj": False,
         # 끔 = False, inline = True 로 둔다 - 이 옵션이 on/off 였던 때의
         # run_config 와 같은 값이어야 --resume 대조가 통과한다.
         "time_spans": {None: False, "inline": True}.get(args.time_spans,
@@ -1435,7 +1396,6 @@ def _prompt_fingerprint(args, labels, class_menu, n_views) -> str:
         score_classes=args.score_classes,
         weather=args.weather,
         weather_only=args.weather_only,
-        explain_traj=args.explain_traj,
         time_spans=(args.time_spans == "inline"),
         weather_tags=args.weather_tags)
     # followup 은 1차 프롬프트를 바꾸지 않지만 결과(time_spans 열)를 정하므로
@@ -1620,10 +1580,6 @@ if __name__ == "__main__":
                     help=f"정답 라벨 json (기본 {LABELS_JSON.name}, config.py "
                          "에서 정함). 시각화 패널에 GT 와 Pred 를 나란히 "
                          "그린다. 라벨에 없는 클립은 Pred 만 그린다.")
-    ap.add_argument("--traj", choices=["center", "width"], default=None,
-                    help="자차 미래 궤적을 입력 프레임에 그린다 (기본 off). "
-                         "center=차량 중심 1줄, width=차폭 2줄. "
-                         "calibration/ 의 intrinsic/extrinsic 이 필요하다.")
     ap.add_argument("--timeline", action="store_true",
                     help="1단계(Scene Description)를 시간순 서술로 바꾼다 "
                          "(기본 off). 20초 안에 사건이 둘 이상일 때 뒤 사건이 "
@@ -1692,14 +1648,6 @@ if __name__ == "__main__":
                          "(5,585 -> 6,389자에서 F1 80.4 -> 74.0) 기본은 뺀다. "
                          "점수는 그 클래스가 속한 상위 클래스(Dynamic object "
                          "/ Driving environment) 기준표로 잰다.")
-    ap.add_argument("--explain-traj", action="store_true",
-                    help="--traj 로 그린 초록 선이 자차의 미래 궤적임을 "
-                         "프롬프트에 한 문장으로 알린다. 기본 off - 예전에 "
-                         "알려 봤다가 6개 축이 모두 나빠졌다(실측 115클립: "
-                         "Verdict F1 90.5->83.0). 그때는 '궤적으로 상호작용을 "
-                         "보라'는 판단 지시가 붙어 필터로 읽힌 것이 원인이라, "
-                         "여기서는 선이 무엇인지만 말하고 무엇을 하라고는 "
-                         "하지 않는다. --traj 없이 주면 의미가 없다.")
     ap.add_argument("--time-spans", nargs="?", const="inline", default=None,
                     choices=["inline", "followup"],
                     help="[클립 모드] 이름을 댄 장르마다 시간 구간을 나눠 "
@@ -1767,9 +1715,6 @@ if __name__ == "__main__":
             and not Path(DATASET["ego_path"]).exists()):
         raise SystemExit(f"[error] 자차 시계열이 없습니다: {DATASET['ego_path']}\n"
                          f"        navsim_convert.py --ego-only 로 만드세요.")
-    if DATASET and (args.traj or args.explain_traj) and not DATASET["trajectory"]:
-        raise SystemExit(f"[error] {DATASET['id']} 에는 궤적을 그릴 자료가 없습니다. "
-                         f"--traj / --explain-traj 를 빼세요.")
 
     SCENE_JSON = Path(args.scene_json)
     if not SCENE_JSON.exists():
@@ -1984,7 +1929,6 @@ if __name__ == "__main__":
                        score_classes=args.score_classes,
                        weather=args.weather,
                        weather_only=args.weather_only,
-                       explain_traj=args.explain_traj,
                        time_spans=args.time_spans,
                        weather_tags=args.weather_tags,
                        attn_timeline=args.attn_timeline,
@@ -1998,7 +1942,6 @@ if __name__ == "__main__":
                        not_save_low=args.not_save_low,
                        gt_labels=_load_gt_labels(args.gt_labels),
                        timeline=args.timeline,
-                       traj=args.traj,
                        viz_normal=(args.viz_normal
                                    if (args.viz_normal or args.viz_special)
                                    else None),

@@ -38,7 +38,6 @@ _lock = threading.Lock()
 # 자리표시자 설명 - 화면에 칩으로 보인다.
 PH = {
     "intro": "도입부 전체 (영상/이미지 도입 문장)",
-    "traj_note": "궤적 설명 문장 (--explain-traj 일 때만, 아니면 빈 값)",
     "fact_block": "자차 주행 정보 블록 (--use-egomotion 일 때만)",
     "job_note": "과제 보충 문장 (점수 단계 유무에 따라 둘 중 하나)",
     "class_menu": "클래스 메뉴 ([클래스 정의]의 templates / NOT this class)",
@@ -47,7 +46,6 @@ PH = {
     "answer": "JSON 응답 양식 전체",
     "behavior_use": "자차 정보의 쓰임 (점수 단계 유무에 따라 둘 중 하나)",
     "behavior_facts": "egomotion 이 만든 자차 주행 요약 문장",
-    "horizon": "궤적 길이(초)",
     "step_no": "이 단계의 번호 (켠 옵션에 따라 달라짐)",
     "prev_step": "바로 앞 단계 번호",
     "who": "채점할 묶음 이름 ('each group - A and B -' / 'the group A')",
@@ -104,7 +102,6 @@ CATEGORIES = [
         (P, "P_FACT_USE_SCORED", (), "쓰임 (점수 단계 있음)", "자차 정보 블록의 {behavior_use}.", "--use-egomotion, 점수 on"),
         (P, "P_FACT_USE_UNSCORED", (), "쓰임 (점수 단계 없음)", "자차 정보 블록의 {behavior_use}.", "--use-egomotion, 점수 off"),
         (P, "P_BEHAVIOR_HINT", (), "감속 해석 주의", "5단계 기준표 바로 뒤.", "--use-egomotion, 점수 on"),
-        (P, "P_TRAJ_NOTE", (), "궤적 설명", "GUI 에서는 끌 수 없는 CLI 전용 옵션.", "--explain-traj (CLI)"),
     ]),
     ("추론 단계", "모델이 순서대로 밟는 단계 지시. 단계 번호는 켠 옵션에 따라 자동으로 매겨진다.", [
         (P, "P_STEP1", (), "Step 1 · Scene Description", "", "기본"),

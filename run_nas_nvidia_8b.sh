@@ -93,7 +93,6 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --viz-width N          시각화 영상 폭 (기본 1280, 0=원본)            [VIZ_WIDTH]
   --save-low             Safety/Rarity 가 둘 다 Low 인 클립도 시각화     [NOT_SAVE_LOW=0]
   --timeline             1단계를 시간순 서술로 (기본 off)            [TIMELINE=1]
-  --traj center|width    자차 미래 궤적을 프레임에 그린다 (기본 off)   [TRAJ]
   --memo "TEXT"          이 실행이 무엇을 시험하는지 한 줄 메모           [MEMO]
   --use-egomotion        egomotion 사실(자차 행동 요약)을 주입 (기본 off)  [USE_EGOMOTION=1]
   --viz-layout L          시각화 배치: vertical(영상 아래에 결과, 기본)
@@ -167,8 +166,6 @@ while [ $# -gt 0 ]; do
     --viz-width)         shift; VIZ_WIDTH="${1:-}" ;;
     --save-low)          NOT_SAVE_LOW=0 ;;
     --timeline)          TIMELINE=1 ;;
-    --traj=*)            TRAJ="${1#*=}" ;;
-    --traj)              shift; TRAJ="${1:-center}" ;;
     --memo=*)            MEMO="${1#*=}" ;;
     --memo)              shift; MEMO="${1:-}" ;;
     --use-egomotion)     USE_EGOMOTION=1 ;;
@@ -177,7 +174,6 @@ while [ $# -gt 0 ]; do
     --weather-only|--difficulty-only)
                          WEATHER_ONLY=1 ;;
     --weather-tags)      WEATHER_TAGS=1 ;;
-    --explain-traj)      EXPLAIN_TRAJ=1 ;;
     --unknown-classes) UNKNOWN_CATS=1 ;;
     --attn-timeline)      ATTN_TIMELINE=1 ;;
     --viz-layout=*)       VIZ_LAYOUT="${1#*=}" ;;
@@ -268,7 +264,6 @@ OPTS="--single-view --data $DATA"
 [ -n "${MODEL:-}" ] && OPTS="$OPTS --model $MODEL"
 [ -n "$SCENE_JSON" ] && OPTS="$OPTS --scene-json $SCENE_JSON"
 [ "${TIMELINE:-0}" = "1" ]      && OPTS="$OPTS --timeline"
-[ -n "${TRAJ:-}" ]              && OPTS="$OPTS --traj $TRAJ"
 [ "${USE_EGOMOTION:-0}" = "1" ] && OPTS="$OPTS --use-egomotion"
 # 옛 환경변수 이름(DIFFICULTY/DIFFICULTY_ONLY)도 계속 받는다.
 [ "${DIFFICULTY:-0}" = "1" ]      && WEATHER=1
@@ -276,7 +271,6 @@ OPTS="--single-view --data $DATA"
 [ "${WEATHER:-0}" = "1" ]         && OPTS="$OPTS --weather"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
 [ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
-[ "${EXPLAIN_TRAJ:-0}" = "1" ] && OPTS="$OPTS --explain-traj"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
 [ -n "${VIZ_LAYOUT:-}" ]        && OPTS="$OPTS --viz-layout $VIZ_LAYOUT"

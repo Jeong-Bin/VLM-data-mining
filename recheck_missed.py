@@ -219,7 +219,6 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
     max_frames = int(key.get("clip_max_frames") or E.CLIP_MAX_FRAMES)
     long_side = int(key.get("clip_long_side") or E.CLIP_MAX_LONG_SIDE)
     as_video = bool(key.get("video_input", True))
-    traj = key.get("traj")
     model_id = key.get("model") or argv.get("model")
     model, processor = Q.load_model(model_id)
 
@@ -227,8 +226,7 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
     with open(out_path, "a", encoding="utf-8") as f:
         for i, (uuid, cat) in enumerate(todo, 1):
             clip = E.sample_clip_frames(uuid, fps=fps, max_frames=max_frames,
-                                        max_long_side=long_side, views=views,
-                                        traj=traj)
+                                        max_long_side=long_side, views=views)
             images = [im for _, _, im in clip["frames"]]
             if len(images) < len(clip["indices"]) * len(views):
                 print(f"[warn] {uuid}: 프레임을 다 읽지 못해 건너뜀")

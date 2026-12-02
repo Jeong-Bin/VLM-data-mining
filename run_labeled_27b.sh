@@ -44,7 +44,6 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --viz-normal             Normal(클래스 없음) 클립도 시각화           [VIZ_NORMAL=1]
   --viz-special            Special(클래스 있음) 클립을 시각화          [VIZ_SPECIAL=1]
   --use-egomotion          egomotion 사실을 주입 (기본 off)              [USE_EGOMOTION=1]
-  --traj center|width      자차 미래 궤적을 프레임에 그린다 (기본 off)   [TRAJ]
   --unknown-classes    Unknown 클래스(예상 못한 동적 객체/주행 환경)를
                           메뉴에 넣는다 (기본 off, ablation 용)   [UNKNOWN_CATS=1]
   --time-spans [MODE]     장르마다 시간 구간별 위험도(0~4)를 받아 시각화 영상
@@ -100,7 +99,6 @@ while [ $# -gt 0 ]; do
     --weather-only|--difficulty-only)
                              WEATHER_ONLY=1 ;;
     --weather-tags)          WEATHER_TAGS=1 ;;
-    --explain-traj)          EXPLAIN_TRAJ=1 ;;
     --unknown-classes)   UNKNOWN_CATS=1 ;;
     --attn-timeline)        ATTN_TIMELINE=1 ;;
     --viz-layout=*)       VIZ_LAYOUT="${1#*=}" ;;
@@ -111,8 +109,6 @@ while [ $# -gt 0 ]; do
     --group)             shift; TARGET_GROUP="${1:-all}" ;;
     --viz-per-class=*)  VIZ_PER_CAT="${1#*=}" ;;
     --viz-per-class)    shift; VIZ_PER_CAT="${1:-}" ;;
-    --traj=*)                TRAJ="${1#*=}" ;;
-    --traj)                   shift; TRAJ="${1:-center}" ;;
     --clip-fps=*)            CLIP_FPS="${1#*=}" ;;
     --clip-fps)               shift; CLIP_FPS="${1:-}" ;;
     --clip-max-frames=*)     CLIP_MAX_FRAMES="${1#*=}" ;;
@@ -183,7 +179,6 @@ OPTS="--single-view --num-shards 1 --shard-id 0 --model $MODEL"
 [ "${WEATHER:-0}" = "1" ]         && OPTS="$OPTS --weather"
 [ "${WEATHER_ONLY:-0}" = "1" ]    && OPTS="$OPTS --weather-only"
 [ "${WEATHER_TAGS:-0}" = "1" ]    && OPTS="$OPTS --weather-tags"
-[ "${EXPLAIN_TRAJ:-0}" = "1" ] && OPTS="$OPTS --explain-traj"
 [ "${UNKNOWN_CATS:-0}" = "1" ] && OPTS="$OPTS --unknown-classes"
 [ "${ATTN_TIMELINE:-0}" = "1" ] && OPTS="$OPTS --attn-timeline"
 [ -n "${VIZ_LAYOUT:-}" ]        && OPTS="$OPTS --viz-layout $VIZ_LAYOUT"
@@ -195,7 +190,6 @@ case "${TIME_SPANS:-0}" in
 esac
 [ -n "${TARGET_GROUP:-}" ] && [ "$TARGET_GROUP" != "all" ] && OPTS="$OPTS --group $TARGET_GROUP"
 [ -n "${VIZ_PER_CAT:-}" ]        && OPTS="$OPTS --viz-per-class $VIZ_PER_CAT"
-[ -n "${TRAJ:-}" ]              && OPTS="$OPTS --traj $TRAJ"
 # --viz-per-class 는 그 자체가 "시각화하라"는 뜻이다 - 로컬 스크립트는
 # 시각화가 기본 off 라, 이걸 안 켜주면 아무것도 저장되지 않는다.
 [ -n "${VIZ_PER_CAT:-}" ] && CLIP_VIZ=1
