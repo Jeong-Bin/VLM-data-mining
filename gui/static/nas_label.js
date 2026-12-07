@@ -567,10 +567,10 @@ function fillForm(label) {
   NL.manual = Object.fromEntries(Object.keys(S.groups).map(g => [g, NL.form.groups[g] !== groupMax(g)]));
   $('#nl-note').value = NL.form.note;
   NL.dirty = false;
-  // 옛 분류 체계에만 있는 클래스는 화면에 칸이 없다 - 그대로 저장된다는 것만 알린다.
+  // 옛 클래스 정의 파일에만 있는 클래스는 화면에 칸이 없다 - 그대로 저장된다는 것만 알린다.
   const known = new Set(Object.values(S.groups).flat());
   const legacy = Object.keys(NL.form.cats).filter(c => !known.has(c));
-  if (legacy.length) toast('현재 분류 체계에 없는 클래스(그대로 유지됨): ' + legacy.join(', '), 5000);
+  if (legacy.length) toast('현재 클래스 정의 파일에 없는 클래스(그대로 유지됨): ' + legacy.join(', '), 5000);
   renderForm();
 }
 

@@ -417,10 +417,10 @@ def write(sid: str, text: str, base_sha: str | None, user: str = "") -> dict:
 
 
 # ---------------------------------------------------------------------------
-# 분류 체계 파일(scene_category_*.json)의 문장 - 클래스 메뉴와 점수 예시
+# 클래스 정의 파일(scene_category_*.json)의 문장 - 클래스 메뉴와 점수 예시
 # ---------------------------------------------------------------------------
 # 프롬프트의 클래스 메뉴(예시 문장, NOT 줄, 공통 규칙)와 5단계 기준표 아래의
-# 점수 예시는 .py 가 아니라 분류 체계 파일에서 온다. 항목 id 는 prompt_preview
+# 점수 예시는 .py 가 아니라 클래스 정의 파일에서 온다. 항목 id 는 prompt_preview
 # 의 표식과 같은 "scene|칸|클래스|번호" 다(공통 규칙은 클래스 자리가 빈다).
 SCENE_FIELDS = ("templates", "template_candidates", "excludes", "score_examples",
                 "menu_notes")
@@ -428,8 +428,15 @@ SCENE_FIELDS = ("templates", "template_candidates", "excludes", "score_examples"
 
 def _scene_path(name: str) -> Path:
     p = (ROOT / Path(name).name)
-    if not re.fullmatch(r"scene_category_[\w.\-]+\.json", p.name) or not p.exists():
-        raise KeyError(f"분류 체계 파일이 아닙니다: {name}")
+    # 이름은 자유(예전엔 scene_category_*), 대신 내용이 클래스 정의 구조인지 본다.
+    ok = bool(re.fullmatch(r"\w[\w.\-]*\.json", p.name)) and p.is_file()
+    if ok:
+        try:
+            ok = "scenarios" in json.loads(p.read_text(encoding="utf-8")).get("special", {})
+        except (ValueError, OSError, AttributeError):
+            ok = False
+    if not ok:
+        raise KeyError(f"클래스 정의 파일이 아닙니다: {name}")
     return p
 
 
@@ -462,7 +469,7 @@ def _scene_ref(data: dict, pid: str):
 
 def write_scene(scene: str, pid: str, text: str, base_sha: str | None,
                 user: str = "") -> dict:
-    """분류 체계 파일의 문장 하나를 고쳐 쓴다. 반환은 write() 와 같은 모양."""
+    """클래스 정의 파일의 문장 하나를 고쳐 쓴다. 반환은 write() 와 같은 모양."""
     path = _scene_path(scene)
     text = text.replace("\r\n", "\n")
     with _lock:

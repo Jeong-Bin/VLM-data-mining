@@ -395,7 +395,7 @@ class Schema:
         cr = raw.get("classes") or {}
         if not isinstance(cr, dict):
             raise ValueError("classes 는 {이름: 점수} 여야 합니다")
-        # 분류 체계에서 빠진 옛 클래스는 원래 붙어 있던 클립에서만 유지를 허용한다.
+        # 클래스 정의 파일에서 빠진 옛 클래스는 원래 붙어 있던 클립에서만 유지를 허용한다.
         known = set(self.cat_group) | set((prev or {}).get("classes", {}))
         bad = [k for k in cr if k not in known]
         if bad:
@@ -513,7 +513,7 @@ def auto_label_from_row(row: dict, schema: "Schema") -> tuple[dict, list[str]]:
     for c in named:
         g = schema.cat_group.get(c)
         if g is None:
-            notes.append(f"분류 체계에 없는 클래스 제외: {c}")
+            notes.append(f"클래스 정의 파일에 없는 클래스 제외: {c}")
             continue
         if c in CT.CLASS_RUBRICS and c in fs:
             v = fs[c]

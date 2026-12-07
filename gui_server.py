@@ -128,10 +128,39 @@ def is_v2_scene(path: Path) -> bool:
     return False
 
 
+# 클래스 정의 파일 이름: 경로 구분자 없이 글자(한글 포함)/숫자/._- 만, .json 으로 끝난다.
+# 예전에는 scene_category_ 로 시작해야 했지만 [새 파일로 저장]에서 아무 이름이나 쓸 수 있게 됐다.
+SCENE_FILE_RE = re.compile(r"\w[\w.\-]*\.json")
+_SCENE_CACHE: dict[str, tuple] = {}     # 이름 -> (mtime_ns, size, is_v2)
+
+
+def _is_scene_cached(p: Path) -> bool:
+    """is_v2_scene 을 파일이 안 바뀌었으면 다시 읽지 않는다 - 이제 이름이 아니라 내용으로
+    고르느라 루트의 json(라벨 파일 등) 전부를 봐야 해서, 매번 다 읽으면 느리다."""
+    try:
+        st = p.stat()
+    except OSError:
+        return False
+    hit = _SCENE_CACHE.get(p.name)
+    if hit and hit[:2] == (st.st_mtime_ns, st.st_size):
+        return hit[2]
+    ok = is_v2_scene(p)
+    _SCENE_CACHE[p.name] = (st.st_mtime_ns, st.st_size, ok)
+    return ok
+
+
 def list_scene_files() -> list[str]:
-    """편집 가능한(2.0 스키마) 분류 체계 파일만."""
-    return sorted(p.name for p in ROOT.glob("scene_category_*.json")
-                  if is_v2_scene(p))
+    """편집 가능한(2.0 스키마) 클래스 정의 파일만. 이름이 아니라 내용으로 고른다."""
+    return sorted(p.name for p in ROOT.glob("*.json")
+                  if SCENE_FILE_RE.fullmatch(p.name) and _is_scene_cached(p))
+
+
+def default_scene_of(scenes: list[str]) -> str:
+    """기본 클래스 정의 파일: scene_category_<버전> 중 가장 높은 버전.
+    아무 이름이나 쓸 수 있게 되면서 이름순 max 로 고르면 'test.json' 같은 파일이
+    기본값이 될 수 있어, 버전 규칙을 따르는 파일을 먼저 본다."""
+    named = [n for n in scenes if n.startswith("scene_category_")]
+    return newest_of(named or scenes, Path(config.SCENE_JSON).name)
 
 
 def _version_key(name: str) -> list:
@@ -148,7 +177,7 @@ def _version_key(name: str) -> list:
 def newest_of(names: list[str], fallback: str) -> str:
     """목록에서 버전이 가장 높은 파일. 목록이 비면 fallback.
 
-    config.py 의 기본값은 손으로 고치는 값이라, 새 라벨/분류 체계를 만들어도
+    config.py 의 기본값은 손으로 고치는 값이라, 새 라벨/클래스 정의 파일을 만들어도
     거기 반영되지 않아 GUI 가 옛 파일을 계속 고른다(실측: 파일은 333/2.2 인데
     기본값은 230/2.0). 그래서 목록에서 직접 고른다.
 
@@ -272,11 +301,11 @@ def aggregate_run(run_dir: Path) -> dict:
         cat_of.append([c for c in raw.split("|") if c.strip()] if raw else [])
     edge = sum(1 for c in cat_of if c)
 
-    # 클래스 빈도 - 분류 체계 순서를 유지해 0건도 남긴다(있는데 0인 것과
+    # 클래스 빈도 - 클래스 정의 파일 순서를 유지해 0건도 남긴다(있는데 0인 것과
     # 아예 정의에 없는 것은 다르다).
-    # 실행에 기록된 분류 체계를 쓰되, 그 파일이 사라졌으면(이름이 바뀌거나
+    # 실행에 기록된 클래스 정의 파일을 쓰되, 그 파일이 사라졌으면(이름이 바뀌거나
     # 지워진 옛 실행) 현재 기본값으로 대신한다. 없으면 시나리오 묶음이 전부
-    # "(분류 체계 밖)" 으로 빠져 표가 쓸모없어진다.
+    # "(클래스 정의 밖)" 으로 빠져 표가 쓸모없어진다.
     scene_json = run_config_of(run_dir).get("key", {}).get("scene_json")
     sp = None
     if scene_json:
@@ -292,7 +321,7 @@ def aggregate_run(run_dir: Path) -> dict:
         for c in cats:
             if c not in seen_names:
                 seen_names.add(c)
-                order.append(("(분류 체계 밖)", c))
+                order.append(("(클래스 정의 밖)", c))
 
     freq = []
     for scen, name in order:
@@ -485,7 +514,7 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
     n = len(common)
 
     # --- 2) 클래스별 (멀티라벨) ---
-    # 분류 체계에 있는 이름은 GT/예측이 0건이어도 표에 남긴다 - 빠지면
+    # 클래스 정의 파일에 있는 이름은 GT/예측이 0건이어도 표에 남긴다 - 빠지면
     # "모델이 못 맞춘 것"과 "애초에 없는 클래스"가 구분되지 않는다.
     scene_json = run_config_of(run_dir).get("key", {}).get("scene_json")
     tax_names = []
@@ -711,11 +740,12 @@ def delete_label(file_name: str, uuid: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# 분류 체계(씬) 편집
+# 클래스 정의 파일(씬) 편집
 # ---------------------------------------------------------------------------
 def write_scene_file(name: str, data: dict):
     p = ROOT / name
-    if not p.name.startswith("scene_category_"):
+    # 라벨 파일 같은 다른 json 을 덮어쓰지 않게: 이름 규칙 + (있는 파일이면) 클래스 정의 구조여야 한다.
+    if not SCENE_FILE_RE.fullmatch(name) or (p.exists() and not is_v2_scene(p)):
         raise ValueError("허용되지 않은 파일: " + name)
     if p.exists():
         shutil.copy2(p, p.with_suffix(p.suffix + ".bak"))
@@ -725,56 +755,74 @@ def write_scene_file(name: str, data: dict):
     os.replace(tmp, p)
 
 
-def upsert_class(scene_name: str, scenario: str, cat: dict,
-                    old_name: str | None = None) -> dict:
-    """클래스 추가/수정. old_name 을 주면 이름 변경으로 처리한다.
+def scene_mtime(name: str) -> int:
+    """파일 수정 시각(ns). 불러온 뒤 다른 사람이 고쳤는지 저장할 때 비교한다."""
+    return (ROOT / name).stat().st_mtime_ns
 
-    클래스 이름은 프롬프트 메뉴와 정답 라벨이 문자열로 맞춰 쓰는 키라서,
-    이름을 바꾸면 기존 라벨이 매칭되지 않는다 - 그래서 이름 변경은
-    호출한 쪽이 old_name 을 명시했을 때만 한다.
+
+def new_scene_name(dst: str) -> str:
+    """[새 파일로 저장]의 새 이름 검사. 있는 파일은 덮어쓰지 않는다."""
+    dst = (dst or "").strip()
+    if not dst.endswith(".json"):
+        dst += ".json"
+    if not SCENE_FILE_RE.fullmatch(dst):
+        raise ValueError("파일 이름에는 글자, 숫자, 점(.), 밑줄(_), 하이픈(-)만 쓸 수 있습니다 "
+                         "(공백·/ 불가, 첫 글자는 점/하이픈 불가): " + dst)
+    if (ROOT / dst).exists():
+        raise ValueError("이미 있는 파일입니다: " + dst)
+    return dst
+
+
+def save_scene_classes(src: str, classes: list, dst: str | None = None,
+                       mtime: int | None = None) -> str:
+    """클래스 정의 탭의 [수정 및 저장] / [새 파일로 저장].
+
+    classes 는 화면의 클래스 목록 전체(화면 순서)다:
+      [{scenario, name, orig, templates, template_candidates}, ...]
+    목록에 없는 클래스는 지워지고, 시나리오/순서도 목록대로 다시 짠다.
+    orig(불러올 때의 이름, 새 클래스면 없음)로 원래 항목을 찾아서 GUI 가 편집하지
+    않는 필드(excludes, score_examples 등)는 그대로 살린다 - 이름을 바꿔도 따라간다.
+    클래스 밖의 내용(시나리오의 다른 필드, special 밖)은 건드리지 않는다.
+    dst 가 없으면 src 를 덮어쓰고(.bak 한 단계), 있으면 그 새 파일로 쓴다.
     """
-    p = ROOT / scene_name
-    data = json.loads(p.read_text(encoding="utf-8"))
+    if not SCENE_FILE_RE.fullmatch(src or "") or not is_v2_scene(ROOT / src):
+        raise ValueError("클래스 정의 파일이 없습니다: " + str(src))
+    if mtime and scene_mtime(src) != int(mtime):
+        raise ValueError(f"불러온 뒤에 다른 곳에서 {src} 가 바뀌었습니다. "
+                         "[불러오기]로 다시 읽은 뒤 수정하세요.")
+    seen, rows = set(), []
+    for c in classes:
+        name = str(c.get("name") or "").strip()
+        scen = str(c.get("scenario") or "").strip()
+        if not name:
+            raise ValueError("이름이 빈 클래스가 있습니다")
+        if not scen:
+            raise ValueError(f"시나리오가 빈 클래스가 있습니다: {name}")
+        if name in seen:
+            raise ValueError(f"같은 이름의 클래스가 두 개 있습니다: {name}")
+        seen.add(name)
+        lines = lambda v: [str(x).strip() for x in (v or []) if str(x).strip()]
+        rows.append((scen, c.get("orig"), {
+            "name": name, "templates": lines(c.get("templates")),
+            "template_candidates": lines(c.get("template_candidates"))}))
+    if dst:
+        dst = new_scene_name(dst)
+
+    data = json.loads((ROOT / src).read_text(encoding="utf-8"))
     scenarios = data.setdefault("special", {}).setdefault("scenarios", [])
-    target = next((s for s in scenarios if s["name"] == scenario), None)
-    if target is None:
-        target = {"name": scenario, "classes": []}
-        scenarios.append(target)
-
-    entry = {
-        "name": cat["name"],
-        "templates": cat.get("templates", []),
-        "template_candidates": cat.get("template_candidates", []),
-    }
-    look = old_name or cat["name"]
-    for s in scenarios:
-        for i, c in enumerate(s.get("classes", [])):
-            if c["name"] == look:
-                # GUI 가 편집하지 않는 필드(excludes, score_examples)는 기존
-                # 값을 살린다 - 예전에는 편집 한 번에 조용히 지워졌다.
-                entry = {**c, **entry}
-                if s is target:
-                    target["classes"][i] = entry
-                else:      # 시나리오가 바뀐 경우 - 옮긴다
-                    del s["classes"][i]
-                    target["classes"].append(entry)
-                write_scene_file(scene_name, data)
-                return entry
-    target["classes"].append(entry)
-    write_scene_file(scene_name, data)
-    return entry
-
-
-def delete_class(scene_name: str, name: str) -> bool:
-    p = ROOT / scene_name
-    data = json.loads(p.read_text(encoding="utf-8"))
-    for s in data.get("special", {}).get("scenarios", []):
-        for i, c in enumerate(s.get("classes", [])):
-            if c["name"] == name:
-                del s["classes"][i]
-                write_scene_file(scene_name, data)
-                return True
-    return False
+    old = {c["name"]: c for sc in scenarios for c in sc.get("classes", [])}
+    by_scen: dict[str, list] = {}
+    for scen, orig, entry in rows:
+        by_scen.setdefault(scen, []).append({**old.get(orig or "", {}), **entry})
+    for sc in scenarios:                       # 있던 시나리오는 순서와 다른 필드를 유지
+        sc["classes"] = by_scen.pop(sc["name"], [])
+    for scen, cl in by_scen.items():           # 새 시나리오는 뒤에 붙인다
+        scenarios.append({"name": scen, "classes": cl})
+    # 클래스가 하나도 안 남은 시나리오는 뺀다 - 남겨 두면 프롬프트에 빈 묶음이 생긴다.
+    scenarios[:] = [sc for sc in scenarios if sc["classes"]]
+    out = dst or src
+    write_scene_file(out, data)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1632,7 +1680,7 @@ def save_prompt(sid: str, text: str, base: str | None, user: str,
                 scene: str = "") -> dict:
     """문장 하나를 원본 파일에 쓰고, 실제 조립을 검사한다. 실패하면 되돌린다.
 
-    sid 가 "scene|..." 이면 .py 가 아니라 분류 체계 파일(scene)의 문장이다.
+    sid 가 "scene|..." 이면 .py 가 아니라 클래스 정의 파일(scene)의 문장이다.
     """
     if sid.startswith("scene|"):
         res = PR.write_scene(scene, sid, text, base, user)
@@ -1662,7 +1710,7 @@ def save_prompt(sid: str, text: str, base: str | None, user: str,
 # ---------------------------------------------------------------------------
 # 프롬프트 파일 - [프롬프트] 탭에서 고친 프롬프트를 원본(.py)과 따로 저장한다.
 # ---------------------------------------------------------------------------
-# 파일 하나 = 설정(opts) + 모든 문장의 사본(texts) + 고친 분류 체계 문장
+# 파일 하나 = 설정(opts) + 모든 문장의 사본(texts) + 고친 클래스 정의 파일 문장
 # (scene_texts). 문장을 모두 담아 두므로 나중에 prompts.py 가 바뀌어도 이
 # 파일의 프롬프트는 그대로다. 추론 탭이 이 파일을 불러 추론하는 것은 따로 붙인다.
 PRESET_DIR = ROOT / "prompt_presets"
@@ -2233,7 +2281,7 @@ class Handler(BaseHTTPRequestHandler):
                 # 그 파일이 목록에 없을 때(지워졌거나 스키마가 걸러졌을 때)
                 # 쓰는 최후 수단이다.
                 "default_labels": newest_of(_labels, Path(config.LABELS_JSON).name),
-                "default_scene": newest_of(_scenes, Path(config.SCENE_JSON).name),
+                "default_scene": default_scene_of(_scenes),
                 "models": [{"id": k, **v} for k, v in MODELS.items()],
                 "nas_clips": nas_clip_count(),
                 # 로컬 샘플(pav_sample)이 이 서버에 있는가. 없으면 화면이 local 을 막는다.
@@ -2298,7 +2346,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/api/taxonomy":
             name = q.get("scene") or Path(config.SCENE_JSON).name
-            return self._json({"scene": name,
+            return self._json({"scene": name, "mtime": scene_mtime(name),
                                "classes": taxonomy_classes(ROOT / name)})
 
         if p == "/api/nas_scope":
@@ -2422,18 +2470,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"deleted": ok})
             return self._json({"saved": upsert_label(name, uuid, b.get("patch", {}))})
 
-        if p == "/api/class":
-            scene = b.get("scene") or Path(config.SCENE_JSON).name
-            if b.get("delete"):
-                return self._json({"deleted": delete_class(scene, b["name"])})
-            cat = {"name": (b.get("name") or "").strip(),
-                   "templates": b.get("templates", []),
-                   "template_candidates": b.get("template_candidates", [])}
-            if not cat["name"]:
-                return self._err("클래스 이름이 비었습니다")
-            return self._json({"saved": upsert_class(
-                scene, b.get("scenario") or "Dynamic object", cat,
-                b.get("old_name"))})
+        if p == "/api/scene/save":
+            try:
+                name = save_scene_classes(b.get("scene") or "", b.get("classes") or [],
+                                          b.get("new_file") or None, b.get("mtime"))
+            except ValueError as e:
+                return self._err(str(e))
+            return self._json({"file": name, "mtime": scene_mtime(name),
+                               "scenes": list_scene_files()})
 
         if p == "/api/autolabel":
             # send: 미검수 오토라벨로 보낸다 / withdraw: 그 실행이 보낸 미검수 것을 거둔다.
