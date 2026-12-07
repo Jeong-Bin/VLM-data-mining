@@ -75,8 +75,7 @@ nas_hint() {
   echo "  [주의] NAS 가 마운트되어 있지 않습니다 (${cam} 없음/비어 있음)."
   echo "         NAS 탭의 데이터가 보이지 않습니다. 서버에서 아래를 실행하세요:"
   echo
-  echo "         sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas \\"
-  echo "           -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache"
+  echo "         bash ${REMOTE_DIR}/client/nas-mount.sh"
   echo
   echo "         마운트한 뒤에는 GUI 를 한 번 재시작해야 합니다"
   echo "         (시작 시점에 NAS 인덱스를 읽기 때문)."

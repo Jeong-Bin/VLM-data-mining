@@ -165,7 +165,7 @@ ssh -p 22 etri@10.254.82.152 "tail -30 /home/etri/workplace/VLM-data-mining/gui.
 
 **터미널에 "NAS 가 마운트되어 있지 않습니다" 가 뜬다**
 → GUI 는 정상이고 NAS 만 빠진 상태(서버 재부팅 후 흔함). NAS 탭이 비어 보인다.
-터미널에 찍힌 `sshfs ...` 명령을 **서버에서** 실행한 뒤,
+터미널에 찍힌 `bash .../client/nas-mount.sh` 를 **서버에서** 실행한 뒤,
 실행파일을 다시 돌려 GUI 를 재시작한다(시작 시점에 NAS 인덱스를 읽는다).
 
 **터미널에 "포트 8000 를 다른 프로그램이 쓰고 있습니다" 가 뜬다**
@@ -187,10 +187,9 @@ ssh -p 22 etri@10.254.82.152 "pkill -f gui_server.py"
 이 서버는 SMB(445) 포트가 막혀 있어 `mount -t cifs` 는 안 된다. sshfs(NAS SSH 포트 2022)를 쓴다.
 
 ```bash
-# 1. NAS 마운트 (E2E_DATA 비밀번호 입력)
-sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache
-
-ls /mnt/nas   # 마운트 확인
+# 1. NAS 마운트 (비밀번호 입력 없음 - SSH 키 ~/.ssh/id_nas 로 로그인)
+cd /home/etri/workplace/VLM-data-mining
+bash client/nas-mount.sh
 
 # 2. GUI 서버 실행
 cd /home/etri/workplace/VLM-data-mining
@@ -198,9 +197,14 @@ PYBIN=~/miniforge3/envs/vlm/bin/python3
 setsid nohup $PYBIN gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
 ```
 
-- `ls /mnt/nas` 가 `Input/output error` → 마운트가 끊긴 것. `fusermount -uz /mnt/nas` 후 1번 다시 실행.
-- sshfs 가 바로 `Connection reset by peer` → NAS 가 서버 IP 를 차단한 것.
+- 키로 로그인하고 `reconnect` 를 켜 두어, 연결이 끊겨도 다음 파일 접근 때 저절로 다시 붙는다.
+  비밀번호 시도는 막아 두었다. 예전 비밀번호 마운트는 `reconnect` 가 비밀번호 없이 재접속하다
+  실패를 쌓아 NAS 자동 차단에 걸렸다(2026-12-02, 12-07).
+- `ls /mnt/nas` 가 `Input/output error` → 마운트가 끊긴 것. 1번을 다시 실행하면 풀고 다시 붙인다.
+- `Connection reset by peer` → NAS 가 서버 IP 를 차단한 것.
   NAS 관리자 페이지 → 제어판 → 보안 → 자동 차단 / 방화벽에서 10.254.82.152 를 해제·허용한다.
+- `Permission denied (publickey,password)` → NAS 쪽 키 등록이나 권한 문제.
+  NAS 의 `/var/services/homes/E2E_DATA/.ssh` 는 700, `authorized_keys` 는 600, 소유자 E2E_DATA 여야 한다.
 
 ## 보안 메모
 

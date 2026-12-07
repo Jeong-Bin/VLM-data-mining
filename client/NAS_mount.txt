@@ -1,17 +1,16 @@
-# 1. NAS 마운트 (sshfs, sudo 없이 실행 / E2E_DATA 비밀번호 입력)
+# 1. NAS 마운트 (서버에서, sudo 없이 / 비밀번호 입력 없음)
+#    - SSH 키(~/.ssh/id_nas)로 E2E_DATA 에 로그인한다. 공개키는 NAS 의 E2E_DATA 홈에 등록되어 있다.
 #    - 이 서버(10.254.82.152)는 SMB 445 포트가 막혀 있어 cifs 마운트 불가 -> sshfs(2022 포트) 사용
-#    - 재부팅하면 풀리므로 다시 실행
-sshfs -p 2022 E2E_DATA@10.254.92.171:OPEN_DATASET /mnt/nas -o reconnect,ServerAliveInterval=15,cache=yes,kernel_cache
-
-# 마운트 확인
-ls /mnt/nas
-
-# 마운트가 멈췄을 때 (ls 시 Input/output error) -> 해제 후 1번 다시 실행
-fusermount -uz /mnt/nas
-
-# SSH 접속이 바로 끊길 때 (Connection reset by peer)
-#    -> NAS 관리자 페이지 제어판 > 보안 > 자동 차단 / 방화벽에서 이 서버 IP 차단 해제·허용
-
-# 2. GUI 서버 실행
+#    - 재부팅하면 풀리므로 다시 실행. 끊긴 마운트(Input/output error)도 이걸로 풀고 다시 붙인다.
 cd /home/etri/workplace/VLM-data-mining
-setsid nohup python3 gui_server.py --port 8000 --data nas >> gui.log 2>&1 &
+bash client/nas-mount.sh
+
+# 안 될 때
+#    - Connection reset by peer -> NAS 가 서버 IP 를 차단함
+#      NAS 관리자 페이지 제어판 > 보안 > 자동 차단 / 방화벽에서 이 서버 IP 차단 해제, 허용 목록 확인
+#    - Permission denied (publickey,password) -> NAS 쪽 키 등록/권한 문제
+#      /var/services/homes/E2E_DATA/.ssh 700, authorized_keys 600, 소유자 E2E_DATA
+
+# 2. GUI 서버 실행 (마운트 뒤에 재시작해야 NAS 데이터가 보인다)
+cd /home/etri/workplace/VLM-data-mining
+PYBIN=~/miniforge3/envs/vlm/bin/python3 setsid nohup ~/miniforge3/envs/vlm/bin/python3 gui_server.py --port 8000 --data nas >> gui.log 2>&1 < /dev/null &
