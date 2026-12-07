@@ -1251,7 +1251,7 @@ def apply_prompt_preset(path) -> dict:
     import prompt_preview as PP
     PP.apply_texts(d.get("texts") or {})
     print(f"[info] prompt preset: {d.get('name') or p.stem} "
-          f"(문장 {len(d.get('texts') or {})}개, 분류 체계 문장 "
+          f"(문장 {len(d.get('texts') or {})}개, 클래스 정의 문장 "
           f"{len(d.get('scene_texts') or {})}개 바꿈, {_preset_tag(p)})", flush=True)
     return d
 

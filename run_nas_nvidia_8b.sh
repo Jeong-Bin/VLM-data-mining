@@ -17,7 +17,10 @@
 #
 # 결과: results/<YYYYMMDD_HHMMSS>_video8b/
 #   clip_results_shard_N.csv   샤드별 결과
-#   clip_results_all.csv       병합본 (aggregate_clip.py 가 생성)
+#   clip_results_all.csv       병합본 (aggregate_clip.py 가 생성). 재확인을 했으면
+#                              재확인을 반영한 것이고, 1차 결과는
+#                              before_recheck_clip_results_all.csv 에 남는다
+#   recheck/                   재확인(2차 확인) 답과 샤드 로그
 #   aggregate_clip.log         클래스 + 등급 분포 집계
 #   viz/<uuid>/{clip.mp4,result.json}   edge-case 클립 시각화
 #   run_shard_N.log            샤드별 원본 로그
@@ -127,6 +130,13 @@ Options (환경변수로도 지정 가능 - 명령행이 우선):
   --no-video-input       프레임을 비디오가 아니라 낱장으로 넘긴다       [VIDEO_INPUT=0]
   --clip-fps F           초당 몇 장 뽑을지 (기본 1.0)                   [CLIP_FPS]
   --clip-max-frames N    클립당 최대 프레임 (기본 20)                   [CLIP_MAX_FRAMES]
+  --recheck              (기본 켜짐) 1차 추론 뒤, 클래스를 못 찾았는데 장면 설명에
+                         어떤 클래스의 키워드가 나온 클립만 골라 그 클래스를 영상과
+                         함께 다시 묻는다(recheck_missed.py). --eval-labels 가
+                         있으면 재확인 전 채점을 evaluation_before_recheck.log 로
+                         남긴다
+  --no-recheck           재확인을 끈다 (1차 결과만 남긴다)          [RECHECK=0]
+  --recheck-min-score N  재확인 YES 중 점수 N 이상만 반영 (기본 2)  [RECHECK_MIN_SCORE]
   -h, --help             이 도움말
 
 Examples:
@@ -195,6 +205,10 @@ while [ $# -gt 0 ]; do
     --clip-fps)          shift; CLIP_FPS="${1:-}" ;;
     --clip-max-frames=*) CLIP_MAX_FRAMES="${1#*=}" ;;
     --clip-max-frames)   shift; CLIP_MAX_FRAMES="${1:-}" ;;
+    --recheck)           RECHECK=1 ;;
+    --no-recheck)        RECHECK=0 ;;
+    --recheck-min-score=*) RECHECK_MIN_SCORE="${1#*=}" ;;
+    --recheck-min-score)   shift; RECHECK_MIN_SCORE="${1:-2}" ;;
     -h|--help)           usage; exit 0 ;;
     *)
       # 모르는 인자를 조용히 무시하면 설정이 안 먹은 채로 몇 시간 돌아간다.
@@ -331,12 +345,57 @@ else
 fi
 gpu_preflight "${GPU_LIST[*]}" || exit 3
 
+# 재확인(recheck_missed.py) - run_labeled_8b.sh 와 같은 방식. GPU 마다 샤드 하나로
+# 후보를 나눠 묻고, 끝나면 clip_results_all.csv 에 반영한다(1차 결과는
+# before_recheck_clip_results_all.csv). 질문 문장은 실행 폴더의 prompt_preset.json
+# (--prompt-preset 사본)을 쓴다. 정답 라벨이 있으면 반영 전 채점을 따로 남긴다.
+run_recheck() {
+  local dir="$1"
+  if [ "${WEATHER_ONLY:-0}" = "1" ]; then
+    echo "[recheck] 건너뜀: --weather-only 실행"
+    return 0
+  fi
+  # 이미 재확인을 반영한 폴더면 1차 결과로 되돌린 뒤 다시 반영한다.
+  [ -f "$dir/before_recheck_clip_results_all.csv" ] && \
+    cp "$dir/before_recheck_clip_results_all.csv" "$dir/clip_results_all.csv"
+  if [ -n "${EVAL_LABELS:-}" ]; then
+    "$PYBIN" -u evaluate_labels.py --run-dir "$dir" --labels "$EVAL_LABELS" \
+      --out "$dir/evaluation_before_recheck.log" > /dev/null
+  fi
+  mkdir -p "$dir/recheck"
+  echo "recheck_start $(date +%s)" >> "$dir/.run_timing"
+  local pids=()
+  for g in $(seq 0 $((NSHARDS-1))); do
+    CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES="$(gpu_dev "${GPU_LIST[$g]}")" \
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+      "$PYBIN" -u recheck_missed.py --run-dir "$dir" \
+        --num-shards "$NSHARDS" --shard-id "$g" \
+        >> "$dir/recheck/recheck_shard_${g}.log" 2>&1 &
+    pids+=($!)
+  done
+  echo "[recheck] launched ${#pids[@]} shards (GPU ${GPU_LIST[*]}), 로그: $dir/recheck/"
+  wait
+  "$PYBIN" -u recheck_missed.py --run-dir "$dir" --apply \
+    --min-score "${RECHECK_MIN_SCORE:-2}"
+  local rc=$?
+  echo "recheck_end $(date +%s)" >> "$dir/.run_timing"
+  return $rc
+}
+
 RESUME_FLAG=""
 if [ -n "${RESUME_DIR:-}" ]; then
   RUN_DIR="${RESUME_DIR%/}"
   if ! ls "${RUN_DIR}"/clip_results*.csv >/dev/null 2>&1; then
     echo "[error] --resume: ${RUN_DIR} 에 이어받을 clip_results*.csv 가 없습니다" >&2
     exit 2
+  fi
+  # 재확인까지 반영한 실행을 이어받으면 1차 결과로 되돌려 두고 이어받는다 -
+  # 끝나면 새로 추론한 클립까지 합친 1차 결과에 재확인을 다시 반영한다
+  # (이미 받은 답은 다시 묻지 않는다). 되돌리지 않으면 재확인 단계가 백업으로
+  # 덮어써 이번에 새로 추론한 클립이 빠진다.
+  if [ -f "${RUN_DIR}/before_recheck_clip_results_all.csv" ]; then
+    mv "${RUN_DIR}/before_recheck_clip_results_all.csv" "${RUN_DIR}/clip_results_all.csv"
+    echo "[resume] 재확인 반영 전 결과로 되돌림 (끝나면 재확인을 다시 반영한다)"
   fi
   # 준비 단계는 샤드를 띄우기 전에 한 프로세스로 한 번만 한다. 샤드마다
   # 하면 같은 병합본을 여러 프로세스가 동시에 다시 쓴다. 같은 $OPTS 로
@@ -375,6 +434,7 @@ fi
   echo "[info] input       : clip mode, front-wide only, video input=${VIDEO_INPUT:-1}"
   echo "[info] egomotion   : ${USE_EGOMOTION:-0} (1=on, 0=off)"
   echo "[info] viz         : ${CLIP_VIZ:-1} (all=${VIZ_ALL:-0})"
+  echo "[info] recheck     : ${RECHECK:-1} (1=on, 0=off, min-score ${RECHECK_MIN_SCORE:-2})"
   echo "[info] opts        : $OPTS"
   [ -n "${MEMO:-}" ] && echo "[info] memo        : $MEMO"
   echo
@@ -437,6 +497,12 @@ except Exception:
 
   # 샤드 CSV 를 clip_results_all.csv 로 합치고 원본은 지운다
   "$PYBIN" -u merge_shards.py --run-dir "$RUN_DIR"
+
+  # 재확인은 기본으로 켠다(run_labeled_8b.sh 와 같다). GUI 는 프롬프트 파일에서
+  # 재확인을 끈 경우에만 --no-recheck 를 넘긴다. 집계/채점은 반영한 결과로 한다.
+  if [ "${RECHECK:-1}" = "1" ]; then
+    run_recheck "$RUN_DIR" || echo "[warn] 재확인 단계가 실패했습니다 - 위 메시지와 ${RUN_DIR}/recheck/ 로그를 확인하세요"
+  fi
 
   # 결과 분포 집계 -> <run-dir>/aggregate_clip.log
   #   - Normal / Special 개수와 비율

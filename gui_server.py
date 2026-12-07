@@ -1719,7 +1719,8 @@ PRESET_FORMAT = 1
 _PRESET_NAME = re.compile(r"[\w\-. ]{1,80}")
 # 화면이 보내는 설정 중 파일에 남기는 것.
 PRESET_OPTS = ("scene", "ego", "weather", "weather_tags", "weather_only",
-               "unknown", "timeline", "time_spans", "camera", "fps", "span", "video")
+               "unknown", "timeline", "time_spans", "camera", "fps", "span", "video",
+               "recheck")
 
 
 def _preset_path(name: str) -> Path:
@@ -1856,6 +1857,10 @@ def prompt_runs(limit: int = 40) -> list[dict]:
     return out
 
 
+# 재확인(2차 확인) 단계가 있는 실행 스크립트.
+RECHECK_SCRIPTS = ("run_labeled_8b.sh", "run_nas_nvidia_8b.sh")
+
+
 def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     model = opts.get("model", "Qwen/Qwen3-VL-8B-Instruct")
     spec = MODELS.get(model)
@@ -1960,6 +1965,10 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 공백이 있어도 스크립트 인자가 갈라지지 않는다.
     if opts.get("prompt_preset"):
         cmd += ["--prompt-preset", str(write_preset_snapshot(opts["prompt_preset"], jid))]
+    # 재확인(2차 확인)은 8B 스크립트 둘에만 있고 기본 켜짐이다. 프롬프트 파일에서 끈
+    # 경우에만 넘긴다. 27B 스크립트에는 재확인 단계가 없어 이 인자를 모른다.
+    if opts.get("recheck") is False and script in RECHECK_SCRIPTS:
+        cmd += ["--no-recheck"]
     # 어텐션 기록(시각화의 공간/시간 히트맵). 프롬프트와 출력은 그대로다.
     if opts.get("attn_timeline"):
         cmd += ["--attn-timeline"]
@@ -2010,7 +2019,9 @@ def preset_run_options(d: dict) -> dict:
             "weather_tags": bool(o.get("weather_tags")),
             "unknown_classes": bool(o.get("unknown")),
             "time_spans": o.get("time_spans") or "",
-            "timeline": bool(o.get("timeline"))}
+            "timeline": bool(o.get("timeline")),
+            # 재확인(2차 확인). 이 칸이 없던 예전 파일은 켜짐(스크립트 기본값과 같다).
+            "recheck": o.get("recheck", True) is not False}
 
 
 def start_job(opts: dict) -> dict:
@@ -2386,6 +2397,7 @@ class Handler(BaseHTTPRequestHandler):
             out["can_edit"] = self._prompt_admin()
             out["ph"] = PR.PH
             out["presets"] = list_presets()
+            out["preset_dir"] = str(PRESET_DIR)      # 화면에 저장 위치를 보여 준다
             out["cameras"] = prompt_cameras()
             return self._json(out)
         if p == "/api/prompts/presets":
