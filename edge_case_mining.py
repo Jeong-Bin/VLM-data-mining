@@ -4,7 +4,7 @@ VLM 기반 반자동 edge-case (long-tail) mining - 클립 단위.
 
 판정 단위는 클립(uuid) 하나다. 20초 front-wide 영상을 2fps 로 뽑아 비디오
 한 편으로 Qwen3-VL 에 넣고, nuReasoning 방식의 단계별 JSON 답(장면 설명 ->
-자차 행동 -> 특이 요소 -> scenario_types -> 묶음 점수 ...)을 받는다.
+자차 행동 -> 특이 요소 -> scenario_types -> 그룹 점수 ...)을 받는다.
 추론 루프는 qwen_runner.run_clip_inference 에 있다.
 
 멀티라벨이므로 한 장면에 여러 클래스가 동시에 붙을 수 있다
@@ -507,7 +507,7 @@ def build_nureasoning_prompt(class_menu: str,
         # 있고, 점수가 없는 날씨만 추론은 이 블록을 쓰지 않는다(2026-12-02).
         fact_block += fill(PT.P_FACT_BLOCK, behavior_facts=behavior_facts)
 
-    # 묶음(Dynamic object / Driving environment)마다 점수 하나. 묶음과 그
+    # 그룹(Dynamic object / Driving environment)마다 점수 하나. 그룹과 그
     # 기준표는 labels(scene_category.json)와 constrained_tier.GROUP_RUBRICS
     # 에서 오므로 클래스 파일을 바꾸면 여기도 따라간다. 기준표 칸이 비어
     # 있으면 group_rubric_blocks 가 멈춘다.
@@ -532,12 +532,12 @@ def build_nureasoning_prompt(class_menu: str,
     #
     # 예전에는 3단계 끝의 "Also name the matching scenario types" 한 문장과
     # JSON 맨 끝의 scenario_types 로 이름을 받았다. 점수가 클래스가 아니라
-    # 묶음에 붙게 되면서, 어느 클래스가 나왔는지는 이 목록만 말해 준다
+    # 그룹에 붙게 되면서, 어느 클래스가 나왔는지는 이 목록만 말해 준다
     # (GUI 클래스 검색과 탐지 채점이 이것을 쓴다). 그래서 단계로 올리고,
-    # JSON 에서도 점수보다 앞에 둔다 - 5단계의 "이름을 댄 묶음은 1 이상,
-    # 대지 않은 묶음은 0" 규칙이 생성 순서상 이미 적은 목록을 참조하게.
+    # JSON 에서도 점수보다 앞에 둔다 - 5단계의 "이름을 댄 그룹은 1 이상,
+    # 대지 않은 그룹은 0" 규칙이 생성 순서상 이미 적은 목록을 참조하게.
     #
-    # 5단계: 묶음마다 0~4 점수 하나와 그 근거.
+    # 5단계: 그룹마다 0~4 점수 하나와 그 근거.
     #
     # 클래스마다 점수를 매기던 방식에서 바꾼 이유는 새 클래스가 생겨도
     # 기준표를 늘리지 않고 한 통합 기준으로 재기 위해서다. 대가는 요소가
@@ -586,7 +586,7 @@ def build_nureasoning_prompt(class_menu: str,
     # 점수를 정했나"와 같은 요소를 가리키기 쉽다. 날씨는 이 판단과 무관하므로
     # 뒤로 밀린다.
     #
-    # 시각은 영상에 박힌 타임스탬프(Qwen3-VL 이 프레임 묶음마다 붙이는
+    # 시각은 영상에 박힌 타임스탬프(Qwen3-VL 이 프레임 그룹마다 붙이는
     # "<3.5 seconds>")를 그대로 읽게 한다. 원본 mp4 의 0 초가 첫 프레임이라
     # (sample_clip_indices 가 0 프레임부터 15 프레임 간격으로 뽑는다) 답한
     # 초를 시각화 영상의 시간에 바로 쓸 수 있다.
@@ -637,9 +637,9 @@ def build_nureasoning_prompt(class_menu: str,
     # 모델이 클래스를 지어내거나 빈 딕셔너리를 채우느라 예산을 쓴다.
     # main() 이 --weather-only 에 score_classes=False 를 함의시키지만,
     # 함수를 직접 부르는 경로(테스트/다른 호출부)도 있어 여기서 막는다.
-    # 묶음마다 근거 -> 점수 순서. 키는 묶음 이름에서 만든다
+    # 그룹마다 근거 -> 점수 순서. 키는 그룹 이름에서 만든다
     # (constrained_tier.group_key: "Dynamic object" -> "dynamic_object").
-    # 자기 기준표로 따로 재는 클래스(Unpaved road)는 그 묶음 칸 바로 뒤에
+    # 자기 기준표로 따로 재는 클래스(Unpaved road)는 그 그룹 칸 바로 뒤에
     # 제 칸을 받는다.
     for name, g in (score_fields(labels or []) if groups else []):
         k = group_key(name)
@@ -908,9 +908,9 @@ def parse_nureasoning_output(text: str, labels: list) -> dict:
       verdict        -> classes 가 비어 있지 않으면 "Special"
       observation 등 -> 단계별 답을 그대로 보존
 
-    group_scores 는 {묶음 이름: 0~4 정수} - Dynamic object / Driving
-    environment 처럼 scene_category.json 의 묶음마다 하나다. GT 라벨의 같은
-    이름 키와 바로 비교된다. score_reason 은 묶음별 근거를
+    group_scores 는 {그룹 이름: 0~4 정수} - Dynamic object / Driving
+    environment 처럼 scene_category.json 의 그룹마다 하나다. GT 라벨의 같은
+    이름 키와 바로 비교된다. score_reason 은 그룹별 근거를
     "Dynamic object: ... | Driving environment: ..." 로 이은 것.
 
     tier_score 는 그중 최댓값 - 시각화 폴더를 나누는 데만 쓴다.
@@ -979,19 +979,19 @@ def parse_nureasoning_output(text: str, labels: list) -> dict:
             seen.add(cat)
             out["classes"].append(cat)
 
-    # 묶음 점수(0~4). 묶음마다 "<키>_reason" 과 "<키>" 를 받는다
-    # (constrained_tier.group_key). 0 도 그대로 담는다 - 이제 0 은 "그 묶음의
+    # 그룹 점수(0~4). 그룹마다 "<키>_reason" 과 "<키>" 를 받는다
+    # (constrained_tier.group_key). 0 도 그대로 담는다 - 이제 0 은 "그 그룹의
     # 특수 클래스 없음"이라는 기준표의 칸이다.
     #
-    # 점수와 클래스 목록이 어긋나도(이름을 댄 묶음이 0, 대지 않은 묶음이
+    # 점수와 클래스 목록이 어긋나도(이름을 댄 그룹이 0, 대지 않은 그룹이
     # 1 이상) 여기서 고치지 않는다. 고치면 모델의 실제 판단이 결과에서
     # 사라진다 - 어긋남은 채점(evaluate_labels)이 따로 센다. 따로 재는
     # 클래스 칸만 예외다(아래).
     #
-    # 따로 재는 클래스(Unpaved road)의 칸은 그 묶음 점수에 최댓값으로
-    # 합친다 - GT 의 묶음 점수도 클래스 점수 중 최댓값이다. 그 칸의 값은
+    # 따로 재는 클래스(Unpaved road)의 칸은 그 그룹 점수에 최댓값으로
+    # 합친다 - GT 의 그룹 점수도 클래스 점수 중 최댓값이다. 그 칸의 값은
     # 근거 앞에 "Unpaved road=2: ..." 로 남겨 합치기 전 판단도 CSV 에 남긴다.
-    # 단 그 클래스를 이름 대지 않았으면 묶음 점수에는 0 으로 넣는다
+    # 단 그 클래스를 이름 대지 않았으면 그룹 점수에는 0 으로 넣는다
     # (constrained_tier.counted_score). field_scores 에는 원래 값을 둔다.
     reasons = []
     for name, g in score_fields(labels):
@@ -1002,7 +1002,7 @@ def parse_nureasoning_output(text: str, labels: list) -> dict:
         if n is not None:
             counted = counted_score(name, n, out["classes"])
             out["group_scores"][g] = max(counted, out["group_scores"].get(g, counted))
-            # 합치기 전 칸별 값. 묶음 점수만 남기면 Driving environment 가
+            # 합치기 전 칸별 값. 그룹 점수만 남기면 Driving environment 가
             # 3 일 때 그게 다른 클래스의 3 인지 Unpaved road 의 3 인지
             # 채점에서 가를 수 없다(evaluate_labels 3) 의 Others/Unpaved road).
             out["field_scores"][name] = n
@@ -1092,9 +1092,9 @@ def _is_num_str(x) -> bool:
 def _snap_spans(spans: list[list], window=None) -> list[list]:
     """모델이 답한 구간을 1초 단위로 정리한다.
 
-    모델이 구분하는 시점은 1초에 하나다 - 영상의 "<7.2 seconds>" 묶음은
+    모델이 구분하는 시점은 1초에 하나다 - 영상의 "<7.2 seconds>" 그룹은
     7.0 초와 7.5 초 프레임이라 [7, 8) 을 덮는다. 그래서 시작은 내리고 끝은
-    올려 정수 초에 맞추고, 시작과 끝이 같은 묶음이면 1초로 늘린다.
+    올려 정수 초에 맞추고, 시작과 끝이 같은 그룹이면 1초로 늘린다.
     그다음 초마다 가장 높은 점수를 남겨(겹치면 높은 쪽) 같은 점수끼리 이어
     붙인다. 점수를 못 읽은 구간(None)은 0 보다 낮게 친다.
 
@@ -1492,9 +1492,9 @@ def _load_gt_labels(path):
     """test_label.json -> {uuid: {classes, scores}}. 없으면 None.
 
     classes 는 이름 리스트다(옛 라벨의 {이름: 점수} 딕셔너리도 이름만
-    받는다). scores 는 묶음 점수 {묶음 이름: 0~4} - 라벨의 최상위
+    받는다). scores 는 그룹 점수 {그룹 이름: 0~4} - 라벨의 최상위
     "Dynamic object" / "Driving environment" 키에서 읽는다. 아직 안 매긴
-    묶음(키 없음, null, -1)은 빠진다.
+    그룹(키 없음, null, -1)은 빠진다.
     """
     if not path:
         return None
@@ -1640,7 +1640,7 @@ if __name__ == "__main__":
                          "horizontal: 영상 오른쪽에 추론 결과.")
     ap.add_argument("--not-save-low", type=lambda s: s not in ("0", "false", "False"),
                     default=True,
-                    help="묶음 점수가 전부 0/1 인 Special 클립은 시각화에서 "
+                    help="그룹 점수가 전부 0/1 인 Special 클립은 시각화에서 "
                          "제외한다 (기본 True). 클래스가 나열됐지만 모델 "
                          "스스로 '자차에 영향 없음'으로 판단한 경우다. "
                          "CSV/scenario_types 에는 영향 없음 - 시각화 대상만 "
@@ -1837,7 +1837,7 @@ if __name__ == "__main__":
         labels = [l for l in labels
                   if l["is_normal"] or group_key(l["scenario"]) == args.group]
     # 시각화 패널이 클래스마다 쓰는 rubric 의 상한(분모)을 알아야 하므로,
-    # 클래스->묶음 표를 여기서 한 번 넘겨 둔다.
+    # 클래스->그룹 표를 여기서 한 번 넘겨 둔다.
     VZ.load_scenario_map(SCENE_JSON)
     n_special = sum(1 for l in labels if not l["is_normal"])
     menu_notes = load_menu_notes(SCENE_JSON)

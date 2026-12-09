@@ -13,7 +13,7 @@ const NL = {
   seq: 0, rows: [], offset: 0, limit: 100, total: 0, claims: {},
   cur: null,          // {uuid, rev, label, row, history, idx}
   form: null,         // 입력 중인 값
-  manual: {},         // 묶음 점수를 사람이 직접 바꿨나 (아니면 클래스 최댓값을 따라간다)
+  manual: {},         // 그룹 점수를 사람이 직접 바꿨나 (아니면 클래스 최댓값을 따라간다)
   dirty: false, inited: false, booting: false,
   mode: 'nas',        // 고른 데이터셋 종류: nas | local
   asg: null, asgVer: -1, myTotal: 0, myLeft: 0,   // 분배 현황
@@ -144,9 +144,9 @@ async function selectDataset(id) {
   applyKind(kindOf(id));
   // 추론도 이 데이터셋으로 한다 - 숨긴 추론 데이터 칸(index.html #n-data)을 맞춘다.
   const nd = $('#n-data'), dv = inferData();
-  if (nd.value !== dv) {
+  if (autoTab() && nd.value !== dv) {
     nd.value = dv;
-    if (autoTab()) nd.dispatchEvent(new Event('change'));
+    nd.dispatchEvent(new Event('change'));
   }
   if (autoTab()) refreshPastAutoRuns({ reset: true });
   const d = NL.datasets.find(x => x.id === id) || {};
@@ -634,7 +634,7 @@ function buildForm() {
       <div class="nl-rub wx" id="nl-wrub-${a}"></div>`;
   }).join('');
   $('#nl-form').innerHTML = `
-    <div class="nl-sub2"><span class="hv">클래스는 나온 것만 1~4로 고릅니다(0은 없음). 묶음 점수는 클래스 최댓값이
+    <div class="nl-sub2"><span class="hv">클래스는 나온 것만 1~4로 고릅니다(0은 없음). 그룹 점수는 클래스 최댓값이
       자동으로 들어가며, 직접 바꿀 수 있습니다. 버튼에 마우스를 올리면 기준표가 보입니다.</span><span class="av">이 클립의
       오토라벨(모델이 매긴 값)을 보라색으로 보여 줍니다. 여기서는 고칠 수 없고, 사람 라벨은 [휴먼 레이블]에서 답니다.
       버튼에 마우스를 올리면 기준표가 보입니다.</span></div>
@@ -672,7 +672,7 @@ function buildForm() {
   };
   $('#nl-del').onclick = delLabel;
 }
-/* 라벨 양식의 점수 칸 키 전부(c:클래스, g:묶음, w:날씨 축). */
+/* 라벨 양식의 점수 칸 키 전부(c:클래스, g:그룹, w:날씨 축). */
 function formKeys() {
   const S = NL.schema;
   return [...Object.entries(S.groups).flatMap(([g, cs]) => ['g:' + g, ...cs.map(c => 'c:' + c)]),
@@ -947,7 +947,7 @@ setInterval(poll, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
 /* ---------- 분배 ----------
-   관리자가 청크(약 100클립 묶음) 단위로 라벨러에게 나눠 준다. 같은 라벨러에게
+   관리자가 청크(약 100클립 그룹) 단위로 라벨러에게 나눠 준다. 같은 라벨러에게
    다시 분배하면 그 라벨러의 할당 전체가 새 청크로 바뀐다(추가가 아님). 라벨러의
    [다음 미라벨]은 자기 할당분 안에서만 움직인다. 할당은 강제가 아니다 -
    남의 클립도 열어 고칠 수 있고(재수정), 경고만 보인다. */

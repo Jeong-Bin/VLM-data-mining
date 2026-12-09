@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""등급(0~4) 정의와 묶음별 점수 기준표(rubric).
+"""등급(0~4) 정의와 그룹별 점수 기준표(rubric).
 
-프롬프트 5단계(묶음 점수)의 기준표, 파서/집계/시각화가 함께 쓰는 등급 이름과
+프롬프트 5단계(그룹 점수)의 기준표, 파서/집계/시각화가 함께 쓰는 등급 이름과
 눈금이 여기 한 곳에 있다.
 
 파일 이름은 예전 역할에서 왔다 - 처음에는 JSON 의 등급 필드를 제약 디코딩
-(LogitsProcessor)으로 정수만 나오게 강제했다. 점수가 묶음별 키로 바뀌면서
+(LogitsProcessor)으로 정수만 나오게 강제했다. 점수가 그룹별 키로 바뀌면서
 마커로 삼을 고정 키가 없어져 그 제약기는 쓰이지 않게 됐고, 지웠다. 값이
 "2 (moderate)" 처럼 지저분하게 나오면 edge_case_mining._coerce_tier 가 흡수한다.
 """
@@ -352,7 +352,7 @@ UNPAVED_RUBRIC_KOR = {
 
 
 
-# 묶음 -> (제목, 기준표). 키는 scene_category.json 의 special scenario 이름이다.
+# 그룹 -> (제목, 기준표). 키는 scene_category.json 의 special scenario 이름이다.
 GROUP_RUBRICS = {
     "Dynamic object": (
         "how much the road users made driving harder for the ego-vehicle",
@@ -363,13 +363,13 @@ GROUP_RUBRICS = {
         DIFFICULTY_RUBRIC_FOR_DRIVING_ENVIRONMENT),
 }
 
-# 묶음 안에서 묶음 기준표 대신 자기 기준표로 따로 재는 클래스.
-# 이름 -> (묶음, 제목, 기준표).
+# 그룹 안에서 그룹 기준표 대신 자기 기준표로 따로 재는 클래스.
+# 이름 -> (그룹, 제목, 기준표).
 #
 # Unpaved road 는 "자차 주행을 바꿨는가"가 아니라 "길이 어디로 나 있는지
 # 읽히는가"로 갈려 Driving environment 의 0/1/3 칸에 맞지 않는다. 그래서
-# JSON 에 칸을 따로 받고("unpaved_road"), 묶음 점수는 묶음 칸과 이 칸 중 큰
-# 값으로 한다(parse_nureasoning_output) - GT 의 묶음 점수도 클래스 점수 중
+# JSON 에 칸을 따로 받고("unpaved_road"), 그룹 점수는 그룹 칸과 이 칸 중 큰
+# 값으로 한다(parse_nureasoning_output) - GT 의 그룹 점수도 클래스 점수 중
 # 최댓값으로 매긴다.
 CLASS_RUBRICS = {
     "Unpaved road": (
@@ -380,12 +380,12 @@ CLASS_RUBRICS = {
 
 
 def group_key(group: str) -> str:
-    """묶음 이름 -> 모델 출력 JSON 키. "Dynamic object" -> "dynamic_object"."""
+    """그룹 이름 -> 모델 출력 JSON 키. "Dynamic object" -> "dynamic_object"."""
     return re.sub(r"[^a-z0-9]+", "_", group.lower()).strip("_")
 
 
 def score_groups(labels) -> list[str]:
-    """점수를 매길 묶음 이름들, 메뉴 순서대로. labels 는 load_labels 결과."""
+    """점수를 매길 그룹 이름들, 메뉴 순서대로. labels 는 load_labels 결과."""
     out = []
     for lab in labels:
         if not lab.get("is_normal") and lab["scenario"] not in out:
@@ -394,7 +394,7 @@ def score_groups(labels) -> list[str]:
 
 
 def counted_score(name: str, n: int, classes) -> int:
-    """칸 점수 중 묶음 점수에 넣는 값.
+    """칸 점수 중 그룹 점수에 넣는 값.
 
     따로 재는 클래스(Unpaved road)의 칸은 모델이 그 클래스를 이름 댔을
     때만 센다 - 아니면 0. 이 칸은 클래스와 상관없이 매 클립 답을 받는데,
@@ -409,16 +409,16 @@ def counted_score(name: str, n: int, classes) -> int:
 
 
 def own_rubric_classes(labels, group: str) -> list[str]:
-    """그 묶음에서 자기 기준표(CLASS_RUBRICS)로 따로 재는 클래스, 메뉴 순서대로."""
+    """그 그룹에서 자기 기준표(CLASS_RUBRICS)로 따로 재는 클래스, 메뉴 순서대로."""
     return [l["class"] for l in labels
             if not l.get("is_normal") and l["scenario"] == group
             and l["class"] in CLASS_RUBRICS]
 
 
 def score_fields(labels) -> list[tuple[str, str]]:
-    """모델에게 점수를 받는 칸 [(칸 이름, 묶음)], 프롬프트 순서대로.
+    """모델에게 점수를 받는 칸 [(칸 이름, 그룹)], 프롬프트 순서대로.
 
-    묶음마다 묶음 칸 하나, 이어서 그 묶음에서 따로 재는 클래스 칸.
+    그룹마다 그룹 칸 하나, 이어서 그 그룹에서 따로 재는 클래스 칸.
     JSON 키는 칸 이름의 group_key 다("Unpaved road" -> "unpaved_road").
     """
     out = []
@@ -429,7 +429,7 @@ def score_fields(labels) -> list[tuple[str, str]]:
 
 
 def rubric_of(name: str) -> tuple[str, dict]:
-    """칸 이름(묶음 또는 따로 재는 클래스) -> (제목, 기준표)."""
+    """칸 이름(그룹 또는 따로 재는 클래스) -> (제목, 기준표)."""
     if name in CLASS_RUBRICS:
         return CLASS_RUBRICS[name][1:]
     return GROUP_RUBRICS[name]
@@ -444,15 +444,15 @@ def values_text(vals) -> str:
 
 
 def scale_text(name: str) -> str:
-    """그 칸(묶음 또는 따로 재는 클래스) 기준표의 눈금 표기."""
+    """그 칸(그룹 또는 따로 재는 클래스) 기준표의 눈금 표기."""
     return values_text(rubric_of(name)[1])
 
 
 def group_values(group: str) -> tuple[int, ...]:
-    """그 묶음 점수가 가질 수 있는 값(0~4).
+    """그 그룹 점수가 가질 수 있는 값(0~4).
 
-    묶음 기준표의 눈금에, 그 묶음에서 따로 재는 클래스 기준표의 눈금을
-    더한 것이다 - 묶음 점수가 둘 중 큰 값이라 어느 쪽 눈금이든 될 수 있다.
+    그룹 기준표의 눈금에, 그 그룹에서 따로 재는 클래스 기준표의 눈금을
+    더한 것이다 - 그룹 점수가 둘 중 큰 값이라 어느 쪽 눈금이든 될 수 있다.
     """
     vals = set(GROUP_RUBRICS[group][1])
     for g, _title, rubric in CLASS_RUBRICS.values():
@@ -484,19 +484,19 @@ def check_group_rubrics(labels) -> None:
                             f"{CLASS_RUBRICS[c][0]!r} 소속인데 클래스 "
                             f"파일에서는 {lab['scenario']!r} 아래에 있음")
     if problems:
-        raise ValueError("묶음 기준표를 먼저 채워야 합니다 - "
+        raise ValueError("그룹 기준표를 먼저 채워야 합니다 - "
                          + "; ".join(problems))
 
 
 def group_rubric_blocks(labels) -> str:
-    """프롬프트 5단계에 넣을 묶음별 기준표.
+    """프롬프트 5단계에 넣을 그룹별 기준표.
 
-    각 표 머리에 그 묶음에 속한 클래스를 적어, 모델이 어느 표로 어느
+    각 표 머리에 그 그룹에 속한 클래스를 적어, 모델이 어느 표로 어느
     종류를 재는지 알게 한다. 클래스별 score_examples(scene_category.json)는
-    그 클래스를 재는 표 아래에 붙인다 - 보통은 묶음 표, 따로 재는
+    그 클래스를 재는 표 아래에 붙인다 - 보통은 그룹 표, 따로 재는
     클래스(CLASS_RUBRICS)는 자기 표.
 
-    따로 재는 클래스는 묶음 표 머리의 클래스 목록에서 빠지고, 묶음 표
+    따로 재는 클래스는 그룹 표 머리의 클래스 목록에서 빠지고, 그룹 표
     바로 뒤에 자기 표로 나온다.
     """
     check_group_rubrics(labels)
@@ -532,9 +532,9 @@ def group_rubric_blocks(labels) -> str:
     out = []
     for g in score_groups(labels):
         out.append(block(g, f"{g} ({', '.join(members.get(g, []))})"))
-        # 5단계의 "이름을 댄 묶음은 1 이상" 규칙은 그대로 두고, 이 클래스가
-        # 묶음 칸을 끌어올리지 않게만 한다 - 묶음 점수는 어차피 두 칸 중 큰
-        # 값이라 묶음 칸이 1 이어도 결과는 같다.
+        # 5단계의 "이름을 댄 그룹은 1 이상" 규칙은 그대로 두고, 이 클래스가
+        # 그룹 칸을 끌어올리지 않게만 한다 - 그룹 점수는 어차피 두 칸 중 큰
+        # 값이라 그룹 칸이 1 이어도 결과는 같다.
         for c in own_rubric_classes(labels, g):
             out.append(block(c, c, note=fill(P_OWN_RUBRIC_NOTE, name=c, group=g)))
     return "\n".join(out)
@@ -542,23 +542,23 @@ def group_rubric_blocks(labels) -> str:
 
 # 점수 예시는 코드가 아니라 scene_category.json 의 클래스별
 # "score_examples" 에서 읽는다 - group_rubric_blocks 가 그 클래스가 속한
-# 묶음 표 아래에 싣는다.
+# 그룹 표 아래에 싣는다.
 #
 # 예전에는 여기 CONTRAST_EXAMPLES 4쌍("... -> low / ... -> high")을 두었다.
 # safety 등급 시절 예시라 클래스별 기준표와 충돌해 지웠다(실측
 # 20261006_134008: 근거에 "-> low/high" 를 쓴 7건이 전부 틀렸다).
 
 
-# 시각화 폴더를 나누는 점수 - 묶음 점수 중 최댓값.
+# 시각화 폴더를 나누는 점수 - 그룹 점수 중 최댓값.
 #
-# "이 클립에서 가장 어려웠던 묶음이 몇 점인가"가 검수 우선순위다. 0 이
+# "이 클립에서 가장 어려웠던 그룹이 몇 점인가"가 검수 우선순위다. 0 이
 # 정상 값이므로 Normal 클립은 score_0 으로 간다.
 
 
 def tier_score(group_scores) -> int | None:
-    """묶음 점수 중 최댓값. 읽을 수 있는 값이 하나도 없으면 None.
+    """그룹 점수 중 최댓값. 읽을 수 있는 값이 하나도 없으면 None.
 
-    group_scores 는 {묶음 이름: 0~4} 딕셔너리다. 점수를 끈 실행처럼 값이
+    group_scores 는 {그룹 이름: 0~4} 딕셔너리다. 점수를 끈 실행처럼 값이
     아예 없을 때만 None 이다 - 0 은 "특수 클래스 없음"이라는 정상 값이다.
     """
     if not isinstance(group_scores, dict):

@@ -344,7 +344,7 @@ if [ -n "${RESUME_DIR:-}" ]; then
   fi
 else
   RUN_TS="$(date +%Y%m%d_%H%M%S)"
-  new_run_dir labeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
+  new_run_dir || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
 fi
 
 # 라벨된 uuid 만 뽑아 파일로 넘긴다 (한 줄에 하나)

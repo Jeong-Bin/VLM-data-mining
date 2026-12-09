@@ -35,6 +35,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+from collections import Counter
 from datetime import datetime
 from functools import cache
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -110,7 +111,7 @@ def run_dataset(run_dir):
     """이 실행이 데이터셋 id 로 돌았으면 그 Dataset. 영상을 맞는 소스에서 열 때 쓴다."""
     if run_dir is None or NL is None:
         return None
-    return NL.datasets.get(run_config_of(run_dir).get("argv", {}).get("data"))
+    return scope_dataset(run_config_of(run_dir).get("argv", {}).get("data"))
 
 
 def is_v2_scene(path: Path) -> bool:
@@ -194,7 +195,7 @@ def newest_of(names: list[str], fallback: str) -> str:
 
 def taxonomy_classes(scene_path: Path) -> list[dict]:
     """[{scenario, name, templates, template_candidates}] - 프롬프트 메뉴와
-    같은 순서. scenario 가 곧 묶음 점수(Dynamic object 등)의 이름이다."""
+    같은 순서. scenario 가 곧 그룹 점수(Dynamic object 등)의 이름이다."""
     scene = json.loads(Path(scene_path).read_text(encoding="utf-8"))
     out = []
     for scen in scene.get("special", {}).get("scenarios", []):
@@ -208,33 +209,7 @@ def taxonomy_classes(scene_path: Path) -> list[dict]:
     return out
 
 
-# 실행 결과는 데이터셋별 폴더에 담는다: results/<데이터셋>/<날짜_시간_메모>
-# (폴더 이름은 clip_source.results_group). 평가/검색 탭은 채점된 실행만,
-# NAS 집계/검색 탭은 채점 안 한 실행만 골라야 하므로 갈래 구분이 필요한데,
-# 이제 폴더 위치로는 알 수 없어 실행 폴더의 .run_kind 파일(스크립트가 실행을
-# 만들 때 쓴다)로 본다.
-#   labeled   - 라벨과 대조해 채점하는 실행 (평가 결과가 있다)
-#   unlabeled - 대조할 정답 없이 분포만 보는 마이닝
-# 옛 구조(results/labeld/, results/unlabeled/, 그 전의 평면 results/<실행>)도 읽는다.
-LEGACY_KIND_DIRS = {"labeld": "labeled", "unlabeled": "unlabeled"}
-RUN_NAME_RE = re.compile(r"^\d{8}")       # 실행 폴더는 날짜로 시작한다
-
-
-def run_kind(d: Path) -> str:
-    """실행 폴더가 어느 갈래인지 - .run_kind, 옛 갈래 폴더, 채점 흔적 순으로 본다."""
-    try:
-        k = (d / ".run_kind").read_text(encoding="utf-8").strip()
-        if k in ("labeled", "unlabeled"):
-            return k
-    except OSError:
-        pass
-    head = rel_run_name(d).split("/")[0]
-    if head in LEGACY_KIND_DIRS:
-        return LEGACY_KIND_DIRS[head]
-    if (d / "eval_uuids.txt").exists() or (d / "evaluation.log").exists():
-        return "labeled"
-    # 분리 이전 실행: _eval 로 끝나면 채점된 것이다(옛 run_labeled_*.sh 규칙).
-    return "labeled" if "_eval" in d.name else "unlabeled"
+RUN_NAME_RE = re.compile(r"^\d{8}")
 
 
 # 난이도 4축 - aggregate_clip.log 의 WEATHER SUMMARY 와 같은 순서/이름.
@@ -307,7 +282,7 @@ def aggregate_run(run_dir: Path) -> dict:
     # 클래스 빈도 - 클래스 정의 파일 순서를 유지해 0건도 남긴다(있는데 0인 것과
     # 아예 정의에 없는 것은 다르다).
     # 실행에 기록된 클래스 정의 파일을 쓰되, 그 파일이 사라졌으면(이름이 바뀌거나
-    # 지워진 옛 실행) 현재 기본값으로 대신한다. 없으면 시나리오 묶음이 전부
+    # 지워진 옛 실행) 현재 기본값으로 대신한다. 없으면 시나리오 그룹이 전부
     # "(클래스 정의 밖)" 으로 빠져 표가 쓸모없어진다.
     scene_json = run_config_of(run_dir).get("key", {}).get("scene_json")
     sp = None
@@ -340,7 +315,7 @@ def aggregate_run(run_dir: Path) -> dict:
         if cats:
             per_clip[len(cats)] = per_clip.get(len(cats), 0) + 1
 
-    # 묶음 점수 분포(Dynamic object / Driving environment, 클립당 0~4).
+    # 그룹 점수 분포(Dynamic object / Driving environment, 클립당 0~4).
     per_group = {}
     for r in rows:
         for g, v in _parse_scores(r.get("group_scores")).items():
@@ -428,6 +403,7 @@ def labels_path_for_run(d: Path) -> Path:
     기본값으로 뭉뚱그리면 안 된다. evaluation.log 를 먼저 보는 이유: 실행이 끝난
     뒤 따로 채점한 경우 run_config 의 gt_labels 는 실행 당시 값(시각화 GT)이다.
     """
+    missing = None
     try:
         with open(d / "evaluation.log", encoding="utf-8") as f:
             for line in f:
@@ -437,6 +413,7 @@ def labels_path_for_run(d: Path) -> Path:
                     p = p if p.is_absolute() else ROOT / p
                     if p.exists():
                         return p
+                    missing = p
                     break
     except OSError:
         pass
@@ -449,7 +426,9 @@ def labels_path_for_run(d: Path) -> Path:
                 p = ROOT / p
             if p.exists():
                 return p
-    return Path(config.LABELS_JSON)
+            if missing is None:
+                missing = p
+    return missing or Path(config.LABELS_JSON)
 
 
 def find_viz(run_dir: Path, uuid: str) -> dict:
@@ -475,6 +454,13 @@ def _rel_root(p: Path) -> str:
         return Path(p).resolve().relative_to(ROOT.resolve()).as_posix()
     except ValueError:
         return str(Path(p).resolve())
+
+
+def evaluation_score_row(name, pairs, values, *, nonzero=False, skipped=0):
+    metrics = EV.score_metrics(pairs)
+    matrix = EV.confusion_matrix(pairs, values) if pairs else None
+    return dict(metrics, name=name, skipped=skipped,
+                matrix=matrix, confusion=EV.format_confusion(matrix, within=nonzero) if matrix else "")
 
 
 def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
@@ -523,15 +509,8 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
     # --- 2) 클래스별 (멀티라벨) ---
     # 클래스 정의 파일에 있는 이름은 GT/예측이 0건이어도 표에 남긴다 - 빠지면
     # "모델이 못 맞춘 것"과 "애초에 없는 클래스"가 구분되지 않는다.
-    scene_json = run_config_of(run_dir).get("key", {}).get("scene_json")
-    tax_names = []
-    if scene_json:
-        sp = Path(scene_json)
-        if not sp.is_absolute():
-            sp = ROOT / sp
-        if sp.exists():
-            tax_names = [c["name"] for c in taxonomy_classes(sp)]
-    names = sorted((set(tax_names)
+    scenario_of = {c["name"]: c["scenario"] for c in taxonomy_classes(_scene)} if _scene.exists() else {}
+    names = sorted((set(scenario_of)
                     | {c for u in common for c in truth[u]["classes"]}
                     | {c for u in common for c in pred[u]["classes"]})
                    - set(unknown))
@@ -571,9 +550,9 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
     per_clip = sum(EV.f1_set(truth[u]["classes"], pred[u]["classes"])
                    for u in common) / n
 
-    # --- 3) 묶음 점수 ---
-    # 묶음마다 GT 와 예측이 둘 다 점수를 가진 클립을 채점한다(evaluate_labels.py
-    # 3) 절과 같은 규칙). 0 이 "그 묶음 없음"이라 Normal 클립도 들어간다.
+    # --- 3) 그룹 점수 ---
+    # 그룹마다 GT 와 예측이 둘 다 점수를 가진 클립을 채점한다(evaluate_labels.py
+    # 3) 절과 같은 규칙). 0 이 "그 그룹 없음"이라 Normal 클립도 들어간다.
     pairs, by_group = [], {}
     for u in common:
         g, pr_ = truth[u]["scores"], pred[u]["scores"]
@@ -581,24 +560,39 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
             if grp in pr_:
                 pairs.append((gv, pr_[grp]))
                 by_group.setdefault(grp, []).append((gv, pr_[grp]))
-    tiers = {}
-    if pairs:
-        # evaluate_labels.py 의 tier_block() 과 같은 지표를 쓴다 - CLI 로그와
-        # GUI 가 다른 숫자를 내는 사고(MAE/MSE 처럼)를 반복하지 않으려면
-        # 지표를 한쪽에서만 바꾸면 안 된다.
-        def _stat(ps):
-            return {"n": len(ps),
-                    "mse": sum((a - b) ** 2 for a, b in ps) / len(ps),
-                    "exact": sum(a == b for a, b in ps) / len(ps),
-                    "within1": sum(abs(a - b) <= 1 for a, b in ps) / len(ps)}
-        tiers["score"] = _stat(pairs)
-        tiers["score"]["by_group"] = [
-            dict(_stat(v), group=grp) for grp, v in by_group.items()]
-    else:
-        tiers["score"] = {"n": 0}
+    group_scores = []
+    for grp, values in by_group.items():
+        own = [c for c, (group, _, _) in EV.CLASS_RUBRICS.items() if group == grp]
+        name = f"{grp} (전체)" if own else grp
+        group_scores.append(evaluation_score_row(name, values, TIER_VALUES, nonzero=True))
+        if own:
+            split = EV.split_group_pairs(grp, own, truth, pred, common, scenario_of, unknown)
+            group_scores.extend(evaluation_score_row(f"{grp} ({key})", sub, TIER_VALUES,
+                                                     nonzero=True, skipped=n_skip)
+                                for key, (sub, n_skip) in split.items())
+    if len(by_group) > 1:
+        group_scores.append(evaluation_score_row("전체 그룹", pairs, TIER_VALUES, nonzero=True))
+    score = EV.score_metrics(pairs)
+    score["by_group"] = [dict(EV.score_metrics(values), group=grp) for grp, values in by_group.items()]
+    weather_pairs = EV.weather_score_pairs(truth, pred, common)
+    weather = [evaluation_score_row(key, weather_pairs[key], EV.WEATHER_VALUES)
+               for key, _ in EV.WEATHER_AXES]
+    verdict_groups = []
+    for grp in dict.fromkeys(scenario_of.values()):
+        counts = Counter()
+        for u in common:
+            t = any(scenario_of.get(c) == grp for c in truth[u]["classes"])
+            p = any(scenario_of.get(c) == grp for c in pred[u]["classes"])
+            counts[t, p] += 1
+        tp, fp, fn, tn = (counts[pair] for pair in ((True, True), (False, True),
+                                                   (True, False), (False, False)))
+        if tp + fn + fp:
+            p, r, f1 = EV.prf(tp, fp, fn)
+            verdict_groups.append({"name": grp, "tp": tp, "fp": fp, "fn": fn, "tn": tn,
+                                   "accuracy": (tp + tn) / n, "precision": p, "recall": r, "f1": f1})
 
     return {
-        "run": run_dir.name,
+        "run": rel_run_name(run_dir),
         "labels": str(labels_path),
         # 화면이 클립 상세(/api/clip)에 이 값을 그대로 돌려준다 - ROOT 기준 경로여야
         # nas_labels/<데이터셋>/labels.json 이나 gui/scope/ 사본도 다시 찾는다
@@ -619,8 +613,12 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
         },
         "classes": per_cat,
         "micro_f1": micro_f1, "macro_f1": macro_f1, "per_clip_f1": per_clip,
-        "tiers": tiers,
-        "config": run_config_of(run_dir).get("key", {}),
+        "verdict_groups": verdict_groups,
+        "tiers": {"score": score},
+        "group_scores": group_scores,
+        "weather_scores": weather,
+        "weather_tags": EV.weather_tag_metrics(truth, pred, common),
+        "config": _cfg.get("key", {}),
         "meta": meta,
     }
 
@@ -674,7 +672,9 @@ def clip_detail(uuid: str, run_dir: Path | None, labels_path: Path) -> dict:
         # 서버의 기본 소스가 아니라 그 실행이 읽은 데이터셋에서 연다.
         if ds.source is not None and ds.source.exists(ds.view, uuid):
             out["source_video"] = f"clip/{uuid}?ds={ds.id}"
-    elif CLIP_SOURCE is not None:
+    elif CLIP_SOURCE is not None and (
+        run_dir is None or run_config_of(run_dir).get("argv", {}).get("data") != "local"
+    ):
         # NAS 청크 zip 은 mp4 가 파일로 없다. /clip/<uuid> 로 서빙한다.
         if CLIP_SOURCE.exists(view, uuid):
             out["source_video"] = f"clip/{uuid}"
@@ -691,7 +691,7 @@ def clip_detail(uuid: str, run_dir: Path | None, labels_path: Path) -> dict:
 # "weather" 는 넣지 않는다 - 라벨 파일의 weather 는 날씨 4축 점수
 # 딕셔너리인데, 편집기의 쉼표 구분 입력칸이 예전에 그 키에 리스트를 써서
 # 저장 한 번에 날씨 점수를 지웠다. 그 입력칸은 rain_snow_fog(리스트)에 쓴다.
-# 묶음 점수(GROUP_RUBRICS 의 이름: "Dynamic object" 등)는 라벨 최상위 키다.
+# 그룹 점수(GROUP_RUBRICS 의 이름: "Dynamic object" 등)는 라벨 최상위 키다.
 LABEL_FIELDS = ("classes", "influenced_ego",
                 "rain_snow_fog", "is_night", "note", *GROUP_RUBRICS)
 
@@ -724,7 +724,7 @@ def write_labels_file(name: str, data: dict):
 def upsert_label(file_name: str, uuid: str, patch: dict) -> dict:
     data = read_labels_file(file_name)
     clips = data.setdefault("clips", {})
-    # classes 는 그 클립에 나온 클래스 이름 리스트이고, 점수는 묶음마다
+    # classes 는 그 클립에 나온 클래스 이름 리스트이고, 점수는 그룹마다
     # 최상위 키("Dynamic object": 0~4)에 따로 둔다.
     cur = clips.get(uuid, {"classes": [], "influenced_ego": False,
                            "rain_snow_fog": [], "is_night": False, "note": ""})
@@ -825,7 +825,7 @@ def save_scene_classes(src: str, classes: list, dst: str | None = None,
         sc["classes"] = by_scen.pop(sc["name"], [])
     for scen, cl in by_scen.items():           # 새 시나리오는 뒤에 붙인다
         scenarios.append({"name": scen, "classes": cl})
-    # 클래스가 하나도 안 남은 시나리오는 뺀다 - 남겨 두면 프롬프트에 빈 묶음이 생긴다.
+    # 클래스가 하나도 안 남은 시나리오는 뺀다 - 남겨 두면 프롬프트에 빈 그룹이 생긴다.
     scenarios[:] = [sc for sc in scenarios if sc["classes"]]
     out = dst or src
     write_scene_file(out, data)
@@ -880,7 +880,7 @@ def load_pred_rows(run_dir: Path) -> dict:
 
 
 def _parse_scores(raw) -> dict:
-    """CSV 의 group_scores 칸 -> {묶음: 점수}.
+    """CSV 의 group_scores 칸 -> {그룹: 점수}.
 
     "Dynamic object=2|Driving environment=0" 형식이다. 이름에 '=' 가
     들어갈 일은 없지만 rpartition 으로 갈라 마지막 '=' 만 구분자로 본다.
@@ -1404,12 +1404,11 @@ def write_scope_file(opts: dict, jid: str):
     return p
 
 
-def write_preset_snapshot(name: str, jid: str) -> Path:
+def write_preset_snapshot(preset: dict, jid: str) -> Path:
     """추론에 쓸 프롬프트 파일의 사본(gui/scope/<작업ID>.prompt.json)."""
-    d = load_preset(name)
     SCOPE_DIR.mkdir(parents=True, exist_ok=True)
     p = SCOPE_DIR / f"{jid}.prompt.json"
-    p.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
+    p.write_text(json.dumps(preset, ensure_ascii=False, indent=2), encoding="utf-8")
     return p
 
 
@@ -1438,6 +1437,65 @@ def write_gt_snapshot(opts: dict, jid: str, keep=None):
                                                f"{len(doc['clips'])}클립만 남긴 사본")
     p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     return p
+
+
+def evaluation_clips(data: str) -> list[str]:
+    if data == "local":
+        from clip_source import make_source
+        return make_source("local", root=ROOT).uuids("camera_front_wide_120fov")
+    ds = scope_dataset(data)
+    if ds is None or ds.kind != "nas":
+        raise ValueError("모델 평가에 사용할 데이터셋을 선택하세요")
+    if ds.order is None:
+        ds.start_index()
+        raise ValueError(f"{ds.name} 클립 목록 준비 중: {ds.index_error or ds.index_state}")
+    return ds.order
+
+
+def evaluation_gt(name: str) -> tuple[dict, dict]:
+    if not name or name not in list_eval_label_files():
+        raise ValueError("모델 평가에 사용할 GT 레이블을 선택하세요")
+    doc = read_label_doc(name)
+    truth, _, _, _ = EV.parse_label_doc(doc)
+    return doc, truth
+
+
+def evaluation_scope_info(data: str, gt: str) -> dict:
+    order = evaluation_clips(data)
+    _, truth = evaluation_gt(gt)
+    matched = [truth[u] for u in order if u in truth]
+    return {"supported": True, "clips": len(order), "labeled": len(matched),
+            "special": sum(bool(lab["classes"]) for lab in matched)}
+
+
+def write_model_evaluation_inputs(opts: dict, jid: str) -> tuple[Path, Path]:
+    gt = opts.get("evaluation_gt")
+    doc, truth = evaluation_gt(gt)
+    order = evaluation_clips(opts.get("data") or "nas")
+    scope = opts.get("scope") or "all"
+    if scope not in SCOPES:
+        raise ValueError("모르는 추론 범위: " + scope)
+    if scope == "range":
+        indices = parse_clip_range(opts.get("scope_range") or "", len(order))
+        order = [order[i] for i in indices]
+    elif scope == "uuids":
+        requested = parse_uuid_list(opts.get("scope_uuids") or "")
+        available = set(order)
+        order = [u for u in requested if u in available]
+    uuids = [u for u in order if u in truth and (scope != "special" or truth[u]["classes"])]
+    if opts.get("limit_clips"):
+        uuids = uuids[:int(opts["limit_clips"])]
+    if not uuids:
+        raise ValueError("선택한 데이터셋과 범위에 GT 레이블이 있는 클립이 없습니다")
+    clips = doc.get("clips", doc)
+    snapshot = {"_meta": dict(doc.get("_meta", {}), source=gt),
+                "clips": {u: clips[u] for u in uuids}}
+    SCOPE_DIR.mkdir(parents=True, exist_ok=True)
+    scope_path = SCOPE_DIR / f"{jid}.eval_uuids.txt"
+    gt_path = SCOPE_DIR / f"{jid}.gt_labels.json"
+    scope_path.write_text("".join(u + "\n" for u in uuids), encoding="utf-8")
+    gt_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    return scope_path, gt_path
 
 
 # [단일 클립 추론]의 정답 라벨(평가 대상). 고른 라벨 파일에서 그 클립 하나만
@@ -1788,6 +1846,19 @@ def load_preset(name: str) -> dict:
     return d
 
 
+def preset_scene(preset: dict) -> str:
+    scene = (preset.get("opts") or {}).get("scene")
+    if not scene:
+        if preset.get("scene_texts"):
+            raise ValueError("[프롬프트] 탭에서 클래스 정의 파일을 연결하고 다시 저장하세요")
+        scene = default_scene_of(list_scene_files())
+    if not isinstance(scene, str) or not SCENE_FILE_RE.fullmatch(scene):
+        raise ValueError("프롬프트에 저장된 클래스 정의 파일 이름이 올바르지 않습니다")
+    if not _safe_under(ROOT, ROOT / scene) or not _is_scene_cached(ROOT / scene):
+        raise ValueError(f"프롬프트에 연결된 클래스 정의 파일을 읽을 수 없습니다: {scene}")
+    return scene
+
+
 def save_preset(b: dict, user: str) -> dict:
     """프롬프트 파일을 쓴다. 자리표시자 검사와 조립 검사를 통과해야 쓴다."""
     f = _preset_path(b.get("name") or "")
@@ -1896,7 +1967,7 @@ def prompt_runs(limit: int = 40) -> list[dict]:
 RECHECK_SCRIPTS = ("run_labeled_8b.sh", "run_nas_nvidia_8b.sh")
 
 
-def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
+def build_command(opts: dict, jid: str = "adhoc", *, preset: dict | None = None) -> list[str]:
     model = opts.get("model", "Qwen/Qwen3-VL-8B-Instruct")
     spec = MODELS.get(model)
     if spec is None:
@@ -1940,7 +2011,14 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
         cmd += ["--labels", str(labels_path)]
     # 반대로 --limit-clips 는 마이닝 전용 - 라벨 클립은 uuid 로 흩어져 있어
     # 앞에서 N개를 자를 수 없다. 추론 범위를 좁혔으면 목록 파일에서 이미 잘랐다.
-    scope_file = write_scope_file(opts, jid) if nas and not single else None
+    evaluation = "evaluation_gt" in opts
+    if evaluation and (not nas or single):
+        raise ValueError("모델 평가는 데이터셋 추론에서 시작하세요")
+    if evaluation:
+        scope_file, evaluation_file = write_model_evaluation_inputs(opts, jid)
+    else:
+        scope_file = write_scope_file(opts, jid) if nas and not single else None
+        evaluation_file = None
     if nas and opts.get("limit_clips") and not single and scope_file is None:
         cmd += ["--limit-clips", str(opts["limit_clips"])]
     if opts.get("scene_json"):
@@ -2003,7 +2081,9 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 넘긴다 - 도중에 파일을 고쳐도 한 실행 안의 프롬프트가 섞이지 않고, 이름에
     # 공백이 있어도 스크립트 인자가 갈라지지 않는다.
     if opts.get("prompt_preset"):
-        cmd += ["--prompt-preset", str(write_preset_snapshot(opts["prompt_preset"], jid))]
+        if preset is None:
+            preset = load_preset(opts["prompt_preset"])
+        cmd += ["--prompt-preset", str(write_preset_snapshot(preset, jid))]
     # 재확인(2차 확인)은 8B 스크립트 둘에만 있고 기본 켜짐이다. 프롬프트 파일에서 끈
     # 경우에만 넘긴다. 27B 스크립트에는 재확인 단계가 없어 이 인자를 모른다.
     if opts.get("recheck") is False and script in RECHECK_SCRIPTS:
@@ -2021,7 +2101,7 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
     # 맨 뒤에 붙인다 - run.log 한 줄에서 "어느 클립이었나" 가 눈에 띄게.
     # 추론 범위를 좁혔으면(라벨링 완료 / Special만) 끝나고 그 라벨로 채점한다.
     # 채점 라벨은 시각화 GT 로도 쓰이므로 --gt-labels 는 따로 넘기지 않는다.
-    keep = scope_file.read_text(encoding="utf-8").split() if scope_file else None
+    keep = scope_file.read_text(encoding="utf-8").split() if scope_file and not evaluation else None
     # 범위 지정 / uuid 지정은 라벨이 없는 클립이 섞인다. 라벨이 있는 클립으로만
     # 채점하고(남은 클립은 채점에서 빠진다), 하나도 없으면 채점 없이 GT 만 넘긴다.
     if keep and opts.get("scope") in ("range", "uuids"):
@@ -2032,9 +2112,9 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
                 keep = [u for u in keep if u in ds.labels] or None
         else:
             keep = None
-    gt_file = write_gt_snapshot(opts, jid, keep) if nas and not single else None
+    gt_file = evaluation_file or (write_gt_snapshot(opts, jid, keep) if nas and not single else None)
     if gt_file is not None:
-        cmd += ["--eval-labels" if keep else "--gt-labels", str(gt_file)]
+        cmd += ["--eval-labels" if evaluation or keep else "--gt-labels", str(gt_file)]
     if single:
         # 고른 정답 라벨에서 이 클립만 뽑아 채점한다. 시각화 GT 도 이 라벨이다
         # (labeled 스크립트는 --labels 를, nas 스크립트는 --eval-labels 를 GT 로도 쓴다).
@@ -2108,12 +2188,23 @@ def autolabel_after(j: dict, proc) -> None:
 
 
 def start_job(opts: dict) -> dict:
-    if opts.get("options_from_preset"):
-        if not opts.get("prompt_preset"):
-            raise ValueError("추론할 프롬프트를 고르세요")
-        opts = dict(opts, **preset_run_options(load_preset(opts["prompt_preset"])))
-    jid = datetime.now().strftime("%Y%m%d_%H%M%S")
-    cmd = build_command(opts, jid)
+    preset = None
+    if opts.get("prompt_preset"):
+        try:
+            preset = load_preset(opts["prompt_preset"])
+        except KeyError as e:
+            raise ValueError(e.args[0]) from e
+        scene = preset_scene(preset)
+        preset = dict(preset, opts=dict(preset.get("opts") or {}, scene=scene))
+        opts = dict(opts, scene_json=scene)
+        if opts.get("options_from_preset"):
+            opts.update(preset_run_options(preset))
+    elif opts.get("options_from_preset"):
+        raise ValueError("추론할 프롬프트를 고르세요")
+    if "evaluation_gt" in opts:
+        opts = dict(opts, autolabel=False)
+    jid = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    cmd = build_command(opts, jid, preset=preset)
     log_path = ROOT / "gui" / "jobs" / f"{jid}.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(log_path, "w", encoding="utf-8")
@@ -2372,6 +2463,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({
                 "labels": _labels,
                 "eval_labels": list_eval_label_files(),
+                "dataset_gt": {data: _rel_root(dataset_gt_path(ds))
+                               for data in ["nas", *(NL.datasets if NL else ())]
+                               if (ds := scope_dataset(data)) is not None and ds.kind == "nas"},
                 "datasets": inference_datasets(),
                 "scenes": _scenes,
                 # 가장 최근에 손댄 파일을 기본으로 고른다. config.py 값은
@@ -2385,7 +2479,7 @@ class Handler(BaseHTTPRequestHandler):
                 "local_data": (ROOT / "pav_sample" / "camera").is_dir(),
                 "runs": [{
                     "name": rel_run_name(d),
-                    "kind": run_kind(d),
+                    "has_evaluation": (d / "evaluation.log").is_file(),
                     "mtime": d.stat().st_mtime,
                     "has_results": bool(glob.glob(str(d / "clip_results*.csv"))),
                     "memo": run_config_of(d).get("key", {}).get("memo", ""),
@@ -2428,6 +2522,24 @@ class Handler(BaseHTTPRequestHandler):
             lp = ROOT / q["labels"] if q.get("labels") else None
             return self._json(evaluate_run(d, lp))
 
+        if p == "/api/evaluation_clips":
+            d = RESULTS / q.get("name", "")
+            if not _safe_under(RESULTS, d) or not (d / "evaluation.log").is_file():
+                return self._err("저장된 평가 결과가 없습니다", 404)
+            try:
+                uuids = parse_uuid_list(q.get("uuids", ""))
+            except ValueError as e:
+                return self._err(str(e), 400)
+            if len(uuids) > 25:
+                return self._err("한 번에 최대 25개 클립을 조회할 수 있습니다", 400)
+            truth, _, _, _ = EV.load_labels(labels_path_for_run(d))
+            pred = EV.load_results(d)
+            return self._json({"clips": [{
+                "uuid": u,
+                "gt": {"classes": sorted(truth[u]["classes"]), "scores": truth[u]["scores"]},
+                "pred": {"classes": sorted(pred[u]["classes"]), "scores": pred[u]["scores"]},
+            } for u in uuids if u in truth and u in pred]})
+
         if p.startswith("/clip/"):
             return self._send_clip(p[len("/clip/"):], ds=q.get("ds"))
 
@@ -2455,6 +2567,11 @@ class Handler(BaseHTTPRequestHandler):
                                "classes": taxonomy_classes(ROOT / name)})
 
         if p == "/api/nas_scope":
+            if "gt" in q:
+                try:
+                    return self._json(evaluation_scope_info(q.get("data") or "nas", q["gt"]))
+                except (OSError, ValueError) as e:
+                    return self._json({"supported": False, "reason": str(e)})
             return self._json(scope_info(q.get("data") or "nas"))
 
         if p == "/api/label_hits":
@@ -2500,9 +2617,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"presets": list_presets()})
         if p == "/api/prompts/preset":
             try:
-                return self._json(load_preset(q.get("name", "")))
-            except (KeyError, ValueError) as e:
-                return self._err(str(e).strip("'\""), 404)
+                preset = load_preset(q.get("name", ""))
+                if q.get("inference") == "1":
+                    preset["scene_json"] = preset_scene(preset)
+                return self._json(preset)
+            except KeyError as e:
+                return self._err(e.args[0], 404)
+            except ValueError as e:
+                return self._err(str(e), 400)
         if p == "/api/prompts/history":
             return self._json({"history": PR.history(q.get("id") or None)})
         if p == "/api/prompts/runs":
@@ -2611,7 +2733,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/job":
             if b.get("stop"):
                 return self._json({"stopped": stop_job(b["id"])})
-            return self._json(start_job(dict(b, by=(self._me() or {}).get("user") or "local")))
+            try:
+                return self._json(start_job(dict(b, by=(self._me() or {}).get("user") or "local")))
+            except ValueError as e:
+                return self._err(str(e), 400)
 
         return self._err("unknown endpoint: " + p, 404)
 

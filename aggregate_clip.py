@@ -330,12 +330,12 @@ def main():
         for (a, b), n in pairs.most_common(args.top_pairs):
             log(f"   {n:4d}  {a} + {b}")
 
-    # --- 4) 묶음 점수 분포 ---
+    # --- 4) 그룹 점수 분포 ---
     # 라벨 없는 실행에서는 evaluate_labels.py 를 못 돌리므로 여기서 본다.
     #
-    # 점수는 클립마다 묶음(Dynamic object / Driving environment)별로 하나씩
-    # 붙는다. 0 은 "그 묶음의 특수 클래스 없음"이라 Normal 클립도 0 으로
-    # 들어온다 - 그래서 분모는 점수를 읽은 클립 수다. 묶음마다 기준표가
+    # 점수는 클립마다 그룹(Dynamic object / Driving environment)별로 하나씩
+    # 붙는다. 0 은 "그 그룹의 특수 클래스 없음"이라 Normal 클립도 0 으로
+    # 들어온다 - 그래서 분모는 점수를 읽은 클립 수다. 그룹마다 기준표가
     # 달라 따로 낸다.
     tier_labels = {v: tier_label(v) for v in TIER_VALUES}
     by_group = {}

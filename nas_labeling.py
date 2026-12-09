@@ -382,9 +382,9 @@ class Auth:
 class Schema:
     """test_label_333_diff3.json 의 클립 한 건 양식.
 
-    {"classes": {이름: 1~4}, "<묶음>": 0~4 ..., "rain_snow_fog": [...],
+    {"classes": {이름: 1~4}, "<그룹>": 0~4 ..., "rain_snow_fog": [...],
      "weather": {4축: 0~4}, "note": str}
-    묶음 점수는 보통 그 묶음 클래스 점수의 최댓값이지만 기존 라벨에도
+    그룹 점수는 보통 그 그룹 클래스 점수의 최댓값이지만 기존 라벨에도
     다르게 매긴 건이 있어(333건 중 15건) 강제하지 않는다 - 화면이 최댓값을
     채워 주고, 사람이 바꿀 수 있다.
 
@@ -400,7 +400,7 @@ class Schema:
         self.groups: dict[str, list[str]] = {}
         for scen in scene.get("special", {}).get("scenarios", []):
             # 클래스가 하나도 없는 시나리오는 점수 칸을 만들지 않는다 - 만들면 라벨마다
-            # 의미 없는 묶음 점수(0)가 저장된다(2026-12, 빈 "test" 시나리오).
+            # 의미 없는 그룹 점수(0)가 저장된다(2026-12, 빈 "test" 시나리오).
             if not scen.get("classes"):
                 continue
             self.groups[scen["name"]] = [c["name"] for c in scen.get("classes", [])]
@@ -532,9 +532,9 @@ def auto_label_from_row(row: dict, schema: "Schema") -> tuple[dict, list[str]]:
     """모델 답 한 행 -> (라벨, 알림 목록). 채점기(evaluate_labels)와 같은 규칙으로 읽는다.
 
     - 클래스 점수: 모델은 클래스마다 점수를 따로 내지 않는다. 따로 재는 클래스
-      (Unpaved road)는 그 칸 점수, 나머지는 그 묶음의 칸 점수(field_scores, 없으면
-      묶음 점수)를 준다. 기준표 눈금 밖이면 가장 가까운 눈금으로 맞춘다(최소 1).
-    - 묶음 점수: 모델 묶음 점수와 클래스 점수 최댓값 중 큰 값.
+      (Unpaved road)는 그 칸 점수, 나머지는 그 그룹의 칸 점수(field_scores, 없으면
+      그룹 점수)를 준다. 기준표 눈금 밖이면 가장 가까운 눈금으로 맞춘다(최소 1).
+    - 그룹 점수: 모델 그룹 점수와 클래스 점수 최댓값 중 큰 값.
     - 날씨 4축: 모델 값. --weather 를 끈 실행이면 0 으로 두고 알린다.
     - 비/눈/안개와 note: 모델이 내지 않으므로 비워 둔다.
     """

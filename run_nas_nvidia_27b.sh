@@ -234,12 +234,7 @@ if [ -n "${RESUME_DIR:-}" ]; then
   RESUME_FLAG="--resume"
 else
   RUN_TS="$(date +%Y%m%d_%H%M%S)"
-  # --eval 이면 채점하는 실행이다.
-  if [ "${EVAL_MODE:-0}" = "1" ] || [ -n "${EVAL_LABELS:-}" ]; then
-    new_run_dir labeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
-  else
-    new_run_dir unlabeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
-  fi
+  new_run_dir || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
 fi
 
 OPTS="--single-view --num-shards 1 --shard-id 0 --model $MODEL"

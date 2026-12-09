@@ -7,16 +7,16 @@
 
   1) VERDICT     Normal/Special 이진 판정. classes 가 비었는가로 파생되며,
                  파이프라인의 판정 규칙과 정확히 같다. All(클래스 전체)과
-                 묶음(Dynamic object / Driving environment)별로 따로 낸다.
+                 그룹(Dynamic object / Driving environment)별로 따로 낸다.
   2) CLASSES  멀티라벨 F1. "정답 n개 중 m개" (m/n) 를 쓰지 않는 이유는
                  그 식의 분모가 정답 쪽이라 오탐에 벌점이 없기 때문이다 -
                  정답이 [Jaywalking] 인데 모델이 4개를 다 찍어도 1.0 이 되어,
                  "전부 찍기"가 최적 전략이 되어버린다. F1 은 precision 을
                  함께 보므로 그 문제가 없다.
-  3) SCORES      묶음(Dynamic object / Driving environment)마다 클립당
-                 0~4 점수 하나. 0 은 "그 묶음의 특수 클래스 없음"이라
-                 Normal 클립도 채점에 들어간다. 묶음마다 표를 따로 내고,
-                 묶음 점수와 클래스 목록이 어긋난 건수도 센다.
+  3) SCORES      그룹(Dynamic object / Driving environment)마다 클립당
+                 0~4 점수 하나. 0 은 "그 그룹의 특수 클래스 없음"이라
+                 Normal 클립도 채점에 들어간다. 그룹마다 표를 따로 내고,
+                 그룹 점수와 클래스 목록이 어긋난 건수도 센다.
   5) WEATHER     날씨 4축(조도/강수/노면/대기가림). 목표 지표와
                  같은 방식으로 채점한다. 등급과 달리 edge-case 여부와 무관한
                  축이라(평범한 클립도 비가 오면 높다) SPECIAL 만 따로 내지
@@ -65,7 +65,7 @@ def load_labels(path: Path):
     classes 는 그 클립에 나온 특수 클래스 이름 리스트다. 옛 라벨의
     {이름: 점수} 딕셔너리도 받되 이름만 쓴다.
 
-    scores 는 묶음 점수 {묶음 이름: 0~4} - 라벨 최상위의 "Dynamic object",
+    scores 는 그룹 점수 {그룹 이름: 0~4} - 라벨 최상위의 "Dynamic object",
     "Driving environment" 키(constrained_tier.GROUP_RUBRICS)에서 읽는다.
     키가 없거나 null/-1 이면 아직 안 매긴 것이라 빠진다. 기준표 눈금(group_values) 밖의 정수는
     mismatches["out_of_range"] 에 모아 돌려주고 채점에서 뺀다.
@@ -129,7 +129,7 @@ def restrict_to_group(labels: dict, run_cfg: dict, scene_path: Path):
     Dynamic object 만 찾은 실행을 GT 전체로 채점하면, 그 실행이 애초에 찾을
     수 없던 Driving environment 클래스가 전부 놓침이 되고, 환경 클래스만
     있는 클립은 Special 인데 Normal 로 판정한 것으로 세진다. 그래서 GT 의
-    클래스와 묶음 점수를 실행이 다룬 상위 클래스로 줄인다(labels 를 바로
+    클래스와 그룹 점수를 실행이 다룬 상위 클래스로 줄인다(labels 를 바로
     고친다). 반환: (group, 뺀 클래스 수, 그 결과 Normal 이 된 클립 수).
     """
     group = (((run_cfg or {}).get("key") or {}).get("group")) or "all"
@@ -163,7 +163,7 @@ def drop_unknown(labels: dict, results: dict, scene_path: Path) -> dict:
     바로 고친다).
 
     지운 뒤 그 상위 클래스의 클래스가 하나도 안 남으면 그 점수는
-    0 으로 바꾼다 - "그 묶음 없음 = 0" 규칙과 맞추기 위해서. 다른 클래스가
+    0 으로 바꾼다 - "그 그룹 없음 = 0" 규칙과 맞추기 위해서. 다른 클래스가
     남으면 점수는 그대로 둔다(어느 요소가 점수를 정했는지는 근거 문장에만
     있어 기계적으로 가를 수 없다).
 
@@ -207,7 +207,7 @@ def load_results(run_dir: Path):
     """모델 결과 CSV(샤드 병합) -> {uuid: {classes, scores, <날씨>}}.
 
     group_scores 열은 "Dynamic object=2|Driving environment=0" 형태다.
-    점수를 끈 실행이나 묶음 점수 이전(클래스별 점수) 실행에는 이 열이
+    점수를 끈 실행이나 그룹 점수 이전(클래스별 점수) 실행에는 이 열이
     없거나 비어 있어 scores 가 비고, 그러면 3) 섹션이 통째로 빠진다.
     """
     files = sorted(glob.glob(str(run_dir / "clip_results*.csv")))
@@ -227,9 +227,9 @@ def load_results(run_dir: Path):
                   if "field_scores" in df.columns else None)
         if fields:
             # 따로 재는 클래스 칸은 그 클래스를 이름 댔을 때만 센다
-            # (counted_score). 파서도 같은 규칙으로 묶음 점수를 내지만, 규칙이
+            # (counted_score). 파서도 같은 규칙으로 그룹 점수를 내지만, 규칙이
             # 생기기 전 실행(20261103_142530 등)도 같은 기준으로 채점하도록
-            # 칸별 점수에서 묶음 점수를 다시 낸다.
+            # 칸별 점수에서 그룹 점수를 다시 낸다.
             fields = {k: counted_score(k, v, cats) for k, v in fields.items()}
             for c, (g, _t, _r) in CLASS_RUBRICS.items():
                 if c in fields and g in scores:
@@ -254,17 +254,17 @@ def load_results(run_dir: Path):
 
 
 def split_scores(g, own, rec, scenario_of, dropped=False, gt=False):
-    """묶음 g 의 점수를 Others 와 따로 재는 클래스(own)별로 나눈다.
+    """그룹 g 의 점수를 Others 와 따로 재는 클래스(own)별로 나눈다.
 
     반환 {"Others": n, <own 이름>: n} - 나눌 수 없는 칸은 None(채점 제외).
-    묶음 점수(All)는 Others 와 own 칸의 최댓값이다.
+    그룹 점수(All)는 Others 와 own 칸의 최댓값이다.
 
     GT: 클래스별 점수에서 바로 - Others 는 own 이 아닌 g 클래스 점수의
     최댓값, own 칸은 그 클래스 점수(없으면 0). Unknown 은 drop_unknown 이
     이미 classes 에서 지웠으므로 여기에도 들어오지 않는다.
 
     예측: CSV 의 field_scores(합치기 전 칸별 점수)에서. 그 열이 없던 실행은
-    score_reason 의 "Unpaved road=N:" 로 own 칸을 되살리고, Others 는 묶음
+    score_reason 의 "Unpaved road=N:" 로 own 칸을 되살리고, Others 는 그룹
     점수 M 이 own 칸보다 클 때만 M 으로 확정한다. own 칸이 M 과 같으면
     Others 는 M 이하 어느 값인지 알 수 없어 None 이다. recheck 가 g 클래스를
     더한 클립도 그 점수가 어느 칸 것인지 남지 않아 None 이다.
@@ -305,6 +305,25 @@ def split_scores(g, own, rec, scenario_of, dropped=False, gt=False):
     if dropped and not rest:
         out["Others"] = 0
     return out
+
+
+def split_group_pairs(g, own, labels, results, common, scenario_of, unknown):
+    """각 독립 점수 칸별 비교 쌍과 구형 결과에서 가를 수 없는 건수를 돌려준다."""
+    dropped = {u for c, v in unknown.items()
+               if scenario_of.get(c) == g for u in v["pred"]}
+    split = {k: [[], 0] for k in ["Others"] + own}
+    for u in common:
+        gs = split_scores(g, own, labels[u], scenario_of, gt=True)
+        ps = split_scores(g, own, results[u], scenario_of,
+                          dropped=u in dropped)
+        if gs is None or ps is None:
+            continue
+        for k in ["Others"] + own:
+            if ps[k] is None:
+                split[k][1] += 1
+            else:
+                split[k][0].append((gs[k], ps[k]))
+    return split
 
 
 def _parse_eq(raw) -> dict:
@@ -366,23 +385,35 @@ def confusion(pairs, values=None, rows=None, within=False):
     within=True 면 Acc 오른쪽에 "Acc ±1" 열을 더한다 - 그 행에서 예측이
     정답과 1칸 이내인 비율. 위의 within +-1 한 줄을 정답 등급별로 나눈 것이다.
     """
-    if values is None:
-        values = TIER_VALUES
-    if rows is None:
-        rows = values
-    c = Counter(pairs)
+    return format_confusion(confusion_matrix(pairs, values, rows), within=within)
+
+
+def confusion_matrix(pairs, values=None, rows=None):
+    values = list(TIER_VALUES if values is None else values)
+    counts = Counter(pairs)
+    result = []
+    for truth in values if rows is None else rows:
+        cells = [counts[truth, pred] for pred in values]
+        total = sum(cells)
+        result.append({"truth": truth, "counts": cells, "total": total,
+                       "exact": counts[truth, truth] / total if total else None,
+                       "within1": (sum(count for pred, count in zip(values, cells)
+                                       if abs(truth - pred) <= 1) / total if total else None)})
+    return {"values": values, "rows": result}
+
+
+def format_confusion(matrix, within=False):
     w = 9                                    # 열 너비
-    head = "       " + "".join(f"{'pred'+str(v):>{w}}" for v in values)
+    head = "       " + "".join(f"{'pred'+str(v):>{w}}" for v in matrix["values"])
     lines = [head + f"{'total':>{w}}" + f"{'Acc':>{w}}"
              + (f"{'Acc ±1':>{w}}" if within else "")]
-    for t in rows:
-        row = "".join(f"{c.get((t, p), 0):>{w}}" for p in values)
-        total = sum(c.get((t, p), 0) for p in values)
-        acc = f"{c.get((t, t), 0) / total * 100:.1f}%" if total else "-"
-        line = f"  true{t}{row}{total:>{w}}{acc:>{w}}"
+    for r in matrix["rows"]:
+        row = "".join(f"{n:>{w}}" for n in r["counts"])
+        total = r["total"]
+        acc = f"{r['exact'] * 100:.1f}%" if total else "-"
+        line = f"  true{r['truth']}{row}{total:>{w}}{acc:>{w}}"
         if within:
-            near = sum(c.get((t, p), 0) for p in values if abs(t - p) <= 1)
-            near = f"{near / total * 100:.1f}%" if total else "-"
+            near = f"{r['within1'] * 100:.1f}%" if total else "-"
             line += f"{near:>{w}}"
         lines.append(line)
     return "\n".join(lines)
@@ -391,6 +422,59 @@ def confusion(pairs, values=None, rows=None, within=False):
 def _mse(pairs) -> float:
     """(정답, 예측) 쌍들의 평균제곱오차. 빈 리스트면 0."""
     return (sum((a - b) ** 2 for a, b in pairs) / len(pairs)) if pairs else 0.0
+
+
+def score_metrics(pairs) -> dict:
+    """GT·예측 점수 쌍을 CLI와 GUI에서 동일하게 집계한다."""
+    if not pairs:
+        return {"n": 0}
+    n = len(pairs)
+    mode = Counter(t for t, _ in pairs).most_common(1)[0][0]
+    nonzero = [(t, p) for t, p in pairs if t != 0]
+    return {
+        "n": n, "mse": _mse(pairs), "exact": sum(t == p for t, p in pairs) / n,
+        "within1": sum(abs(t - p) <= 1 for t, p in pairs) / n,
+        "baseline_value": mode,
+        "baseline_mse": sum((t - mode) ** 2 for t, _ in pairs) / n,
+        "baseline_exact": sum(t == mode for t, _ in pairs) / n,
+        "exact_nonzero": sum(t == p for t, p in nonzero) / len(nonzero) if nonzero else None,
+        "within1_nonzero": sum(abs(t - p) <= 1 for t, p in nonzero) / len(nonzero) if nonzero else None,
+        "gt_mean": sum(t for t, _ in pairs) / n,
+        "pred_mean": sum(p for _, p in pairs) / n,
+    }
+
+
+def weather_score_pairs(labels, results, common):
+    return {key: [(labels[u][key], results[u][key]) for u in common
+                  if labels[u].get(key) is not None and results[u].get(key) is not None]
+            for key, _ in WEATHER_AXES}
+
+
+def weather_tag_metrics(labels, results, common) -> dict:
+    pairs = [(labels[u]["rain_snow_fog"], results[u]["rain_snow_fog"]) for u in common
+             if labels[u].get("rain_snow_fog") is not None
+             and results[u].get("rain_snow_fog") is not None]
+    if not pairs:
+        return {"n": 0, "rows": []}
+
+    def row(name, tp, fp, fn):
+        p, r, f1 = prf(tp, fp, fn)
+        return {"name": name, "support": tp + fn, "precision": p, "recall": r, "f1": f1,
+                "tp": tp, "fp": fp, "fn": fn}
+
+    def count(name, test):
+        tps = fps = fns = 0
+        for truth, pred in pairs:
+            t, p = test(truth), test(pred)
+            tps += t and p
+            fps += not t and p
+            fns += t and not p
+        return row(name, tps, fps, fns)
+
+    rows = [count(tag, lambda tags, tag=tag: tag in tags) for tag in WEATHER_TAGS]
+    rows.append(row("micro", *(sum(r[k] for r in rows) for k in ("tp", "fp", "fn"))))
+    rows.append(count("any (bad wx)", bool))
+    return {"n": len(pairs), "exact": sum(t == p for t, p in pairs) / len(pairs), "rows": rows}
 
 
 def tier_block(name, pairs, log, values=None, rows=None, nonzero=False):
@@ -404,8 +488,8 @@ def tier_block(name, pairs, log, values=None, rows=None, nonzero=False):
     판단에서 심각도가 다른데 MAE 는 그 차이를 선형으로만 반영한다(1 vs 3).
     MSE 는 제곱이라 그 차이를 더 크게 반영한다(1 vs 9).
 
-    nonzero=True 면 정답 0 인 행을 뺀 exact / +-1 도 낸다(3) 묶음 점수,
-    "(w/o 0)"). 묶음 점수는 정답 0(그 묶음 없음)이 대부분이라 전체 정확도가
+    nonzero=True 면 정답 0 인 행을 뺀 exact / +-1 도 낸다(3) 그룹 점수,
+    "(w/o 0)"). 그룹 점수는 정답 0(그 그룹 없음)이 대부분이라 전체 정확도가
     0-0 에 끌려 올라간다. 예측 0 은 빼지 않는다 - "정답에 무언가 있는
     클립에서 점수를 얼마나 맞혔나"를 재므로, 그런 클립을 0 으로 놓친 것도
     그대로 센다(정답 1 에 예측 0 은 +-1 안이다). 혼동표에도 행별
@@ -414,30 +498,17 @@ def tier_block(name, pairs, log, values=None, rows=None, nonzero=False):
     if not pairs:
         log("  (no comparable rows)")
         return
-    n = len(pairs)
-    mse = sum((t - p) ** 2 for t, p in pairs) / n
-    exact = sum(t == p for t, p in pairs) / n
-    # 기준선: 정답에서 가장 흔한 등급으로 전부 찍었을 때.
-    # baseline 값 자체는 MSE 로 바꿔도 최빈값(mode) 그대로 쓴다 - "항상 같은
-    # 값을 찍는 가장 단순한 전략을 이기는가"라는 비교 취지를 유지하기
-    # 위해서다. MSE 를 엄밀히 최소화하는 값은 평균이지만, 이산 등급에서
-    # 평균은 "항상 2.3 을 찍는다"처럼 존재하지 않는 값이 되어 baseline 의
-    # 직관("가장 흔한 답을 그냥 찍으면 어떻게 되는가")과 어긋난다.
-    mode = Counter(t for t, _ in pairs).most_common(1)[0][0]
-    base_mse = sum((t - mode) ** 2 for t, _ in pairs) / n
-    base_exact = sum(t == mode for t, _ in pairs) / n
-
-    log(f"  n              : {n}")
-    log(f"  MSE            : {mse:.3f}      baseline(always {mode}): {base_mse:.3f}"
+    m = score_metrics(pairs)
+    mse, base_mse = m["mse"], m["baseline_mse"]
+    exact, base_exact, within = m["exact"], m["baseline_exact"], m["within1"]
+    log(f"  n              : {m['n']}")
+    log(f"  MSE            : {mse:.3f}      baseline(always {m['baseline_value']}): {base_mse:.3f}"
         f"   {'BEATS' if mse < base_mse else 'DOES NOT BEAT'} baseline")
-    within = sum(abs(t - p) <= 1 for t, p in pairs) / n
     ex_nz = wi_nz = ""
     if nonzero:
-        nz = [(t, p) for t, p in pairs if t != 0]
-        ex_nz = (f", {sum(t == p for t, p in nz)/len(nz):.1%}(w/o 0)" if nz
-                 else ", -(w/o 0)")
-        wi_nz = (f", {sum(abs(t - p) <= 1 for t, p in nz)/len(nz):.1%}(w/o 0)"
-                 if nz else ", -(w/o 0)")
+        ex, wi = m["exact_nonzero"], m["within1_nonzero"]
+        ex_nz = f", {ex:.1%}(w/o 0)" if ex is not None else ", -(w/o 0)"
+        wi_nz = f", {wi:.1%}(w/o 0)" if wi is not None else ", -(w/o 0)"
     log(f"  exact match    : {exact:6.1%}{ex_nz}    baseline: {base_exact:6.1%}")
     log(f"  within +-1     : {within:6.1%}{wi_nz}")
     log("")
@@ -766,17 +837,17 @@ def main():
         log(f"[info] unknown : {', '.join(unknown)} 은 1)~3) 집계에서 뺌 - "
             f"GT {n_gt}건, 예측 {n_pr}건(그 결과 Normal 이 된 예측 클립 "
             f"{n_pr_normal}개)")
-    # 눈금 밖의 묶음 점수 경고는 이 실행이 다룬 상위 클래스 것만 낸다 -
+    # 눈금 밖의 그룹 점수 경고는 이 실행이 다룬 상위 클래스 것만 낸다 -
     # Dynamic object 만 돌린 실행에서 아직 안 매긴 Driving environment 라벨
     # 경고가 수백 줄 나오면 정작 봐야 할 경고가 묻힌다.
     hits = [h for h in mismatches["out_of_range"]
             if group == "all" or group_key(h[1]) == group]
     if hits:
-        log(f"[warn] 라벨 {len(hits)}건: 묶음 점수가 기준표 눈금 밖이라 채점에서 뺌 - "
+        log(f"[warn] 라벨 {len(hits)}건: 그룹 점수가 기준표 눈금 밖이라 채점에서 뺌 - "
             + ", ".join(f"{u[:8]}:{g}={n}" for u, g, n in hits[:10])
             + (" ..." if len(hits) > 10 else ""))
     taxonomy = set()
-    # 클래스 -> 묶음. 3) 절에서 그 클래스가 어느 rubric 으로 채점됐는지
+    # 클래스 -> 그룹. 3) 절에서 그 클래스가 어느 rubric 으로 채점됐는지
     # 함께 찍으려고 들고 있는다.
     scenario_of = {}
     if SCENE_JSON.exists():
@@ -806,12 +877,12 @@ def main():
         return
 
     # ---------------- 1) VERDICT ----------------
-    # All 은 클래스가 하나라도 있으면 Special(파이프라인의 판정 규칙). 묶음별
-    # 판정은 그 묶음의 클래스만 보고 같은 규칙을 적용한다 - 어느 묶음에서
+    # All 은 클래스가 하나라도 있으면 Special(파이프라인의 판정 규칙). 그룹별
+    # 판정은 그 그룹의 클래스만 보고 같은 규칙을 적용한다 - 어느 그룹에서
     # 오탐/놓침이 나는지가 All 하나로는 안 보인다(20261028_100903: Dynamic
     # 만 돌린 실행에서 공사/비포장이 Obstacle on Road 로 들어가 FP 31 -> 72).
-    # 정답도 예측도 Special 이 하나도 없는 묶음(--group 으로 다루지 않은
-    # 묶음)은 싣지 않는다.
+    # 정답도 예측도 Special 이 하나도 없는 그룹(--group 으로 다루지 않은
+    # 그룹)은 싣지 않는다.
     groups_in_scene = list(dict.fromkeys(scenario_of.values()))
     scopes = [("All", None)] + [(g, g) for g in groups_in_scene]
     log("")
@@ -899,8 +970,8 @@ def main():
         log(f"  macro F1  : {100*sum(r[4] for r in scored)/len(scored):.1f}"
             f"   (over {len(scored)} classes with >={args.min_support} labels)")
     log("")
-    # 묶음 열: 묶음 이름의 머리글자(Dynamic object -> DO). 묶음은 scene 의
-    # 순서대로(DO 먼저, DE 다음), 묶음 안에서는 GT 건수가 많은 순.
+    # 그룹 열: 그룹 이름의 머리글자(Dynamic object -> DO). 그룹은 scene 의
+    # 순서대로(DO 먼저, DE 다음), 그룹 안에서는 GT 건수가 많은 순.
     # scene 에 없는 이름은 "-" 로 맨 뒤에 둔다.
     order = list(dict.fromkeys(scenario_of.values()))
 
@@ -916,7 +987,7 @@ def main():
     # Unknown 은 집계에서 뺐으니 n(GT 건수)만 싣는다. 몇 번 예측했는지는
     # 옆에 따로 적는다 - GT 가 0 이면 n 만으로는 모델이 이 칸을 얼마나
     # 쓰는지 알 수 없다. 목록 파일(classes/)은 지우기 전 기준으로 쓴다.
-    # 표에서는 제 묶음의 맨 끝에 둔다.
+    # 표에서는 제 그룹의 맨 끝에 둔다.
     cset = set(common)
     lines = [(grp(c)[1], 0, -t, f"  {grp(c)[0]:<7}{c:<{w}}{t:>4}{100*p:>8.1f}{100*r:>8.1f}"
               f"{100*f:>8.1f}{ctp:>5}{cfp:>5}{cfn:>5}")
@@ -931,19 +1002,19 @@ def main():
     write_class_lists(run_dir, per_cat, log)
 
     # ---------------- 3) GROUP SCORES ----------------
-    # 묶음(Dynamic object / Driving environment)마다 클립당 0~4 점수 하나.
+    # 그룹(Dynamic object / Driving environment)마다 클립당 0~4 점수 하나.
     #
-    # 0 은 "그 묶음의 특수 클래스 없음"이라는 기준표의 칸이다. 그래서
+    # 0 은 "그 그룹의 특수 클래스 없음"이라는 기준표의 칸이다. 그래서
     # Normal 클립도 0/0 으로 채점에 들어가고, 탐지를 놓친 것도 예측 0 으로
     # 자연히 잡힌다 - 예전 클래스별 점수에서 따로 만들던 pred0 이 이제
     # 기준표 안에 있다.
     #
-    # 채점 대상은 GT 와 예측이 둘 다 그 묶음 점수를 가진 클립이다. GT 를
+    # 채점 대상은 GT 와 예측이 둘 다 그 그룹 점수를 가진 클립이다. GT 를
     # 아직 안 매긴 클립(키 없음/null/-1)은 빠진다.
     #
-    # 묶음 점수와 클래스 목록의 어긋남도 센다: 그 묶음 클래스를 적고도
-    # 0 이거나, 하나도 적지 않고 1 이상인 경우. 프롬프트가 "이름을 댄 묶음은
-    # 1 이상, 대지 않은 묶음은 0" 을 요구하므로, 이 수가 크면 모델이 그
+    # 그룹 점수와 클래스 목록의 어긋남도 센다: 그 그룹 클래스를 적고도
+    # 0 이거나, 하나도 적지 않고 1 이상인 경우. 프롬프트가 "이름을 댄 그룹은
+    # 1 이상, 대지 않은 그룹은 0" 을 요구하므로, 이 수가 크면 모델이 그
     # 규칙을 못 지키는 것이다. 라벨 쪽 어긋남도 함께 내 라벨 실수를 잡는다.
     groups = list(dict.fromkeys(
         [g for u in common for g in labels[u]["scores"]]
@@ -972,7 +1043,7 @@ def main():
             if not pairs:
                 continue
             n_groups += 1
-            # 묶음 점수는 Dynamic object 와 같이 클립당 한 쌍이다: GT 의
+            # 그룹 점수는 Dynamic object 와 같이 클립당 한 쌍이다: GT 의
             # "Driving environment" 값 vs CSV group_scores 의 같은 이름 값.
             all_pairs += pairs
             own = [c for c, (cg, _t, _r) in CLASS_RUBRICS.items() if cg == g]
@@ -980,31 +1051,18 @@ def main():
             log("")
             log(f" {name}")
             # 표는 기준표 눈금과 상관없이 0~4 로 그린다 - Driving environment
-            # 처럼 0/1/3 만 있는 묶음도 2, 4 로 틀린 예측이 표에서 빠지지 않게.
+            # 처럼 0/1/3 만 있는 그룹도 2, 4 로 틀린 예측이 표에서 빠지지 않게.
             tier_block(g, pairs, log, nonzero=True)
             rows.append((name, len(pairs), _mse(pairs),
                          sum(a == b for a, b in pairs) / len(pairs)))
-            # 따로 재는 클래스(Unpaved road)가 있는 묶음은 칸별로도 낸다:
-            # (Others) 모델의 묶음 칸 vs GT 의 나머지 클래스 최댓값,
+            # 따로 재는 클래스(Unpaved road)가 있는 그룹은 칸별로도 낸다:
+            # (Others) 모델의 그룹 칸 vs GT 의 나머지 클래스 최댓값,
             # (<클래스>) 그 클래스 칸 vs GT 의 그 클래스 점수.
             # 두 칸 다 기준표는 0/1/3 이지만 표는 0~4 로 그린다 - 2, 4 로
             # 틀린 예측도 보이게.
             if not own:
                 continue
-            dropped = {u for c, v in unknown.items()
-                       if scenario_of.get(c) == g for u in v["pred"]}
-            split = {k: [[], 0] for k in ["Others"] + own}
-            for u in common:
-                gs = split_scores(g, own, labels[u], scenario_of, gt=True)
-                ps = split_scores(g, own, results[u], scenario_of,
-                                  dropped=u in dropped)
-                if gs is None or ps is None:
-                    continue
-                for k in ["Others"] + own:
-                    if ps[k] is None:
-                        split[k][1] += 1
-                    else:
-                        split[k][0].append((gs[k], ps[k]))
+            split = split_group_pairs(g, own, labels, results, common, scenario_of, unknown)
             for k in ["Others"] + own:
                 sub, n_skip = split[k]
                 if not sub:
@@ -1033,7 +1091,7 @@ def main():
             for tag, src in (("pred", results), ("GT", labels)):
                 hits = [(u, g) for u in common for g in conflicts(src[u])]
                 log("")
-                log(f"  [{tag}] 묶음 점수 <-> 클래스 어긋남: {len(hits)}건"
+                log(f"  [{tag}] 그룹 점수 <-> 클래스 어긋남: {len(hits)}건"
                     + (" - " + ", ".join(f"{u[:8]}:{g}" for u, g in hits[:8])
                        + (" ..." if len(hits) > 8 else "") if hits else ""))
 
@@ -1041,11 +1099,7 @@ def main():
     # 등급과 달리 edge-case 여부와 무관한 축이라(평범한 클립도 비가 오면
     # 높다) SPECIAL 만 따로 내지 않는다. 대신 4축을 나란히 놓은 요약표를
     # 붙인다 - 축마다 표를 다시 읽지 않고 "어느 축이 틀리는가"를 보려는 것.
-    diff_pairs = {}
-    for key, _name in WEATHER_AXES:
-        diff_pairs[key] = [(labels[u][key], results[u][key]) for u in common
-                           if labels[u].get(key) is not None
-                           and results[u].get(key) is not None]
+    diff_pairs = weather_score_pairs(labels, results, common)
 
     if any(diff_pairs.values()):
         log("")
@@ -1083,44 +1137,24 @@ def main():
     # ---------------- 6) WEATHER TAGS ----------------
     # --weather-tags 실행의 비/눈/안개 태그(멀티 라벨). GT 의 "rain_snow_fog"
     # 와 대조한다. 2) 처럼 P/R/F1 은 % 로 적는다.
-    tag_uuids = [u for u in common
-                 if labels[u].get("rain_snow_fog") is not None
-                 and results[u].get("rain_snow_fog") is not None]
-    if tag_uuids:
+    tags = weather_tag_metrics(labels, results, common)
+    if tags["n"]:
         log("")
         log("=" * 68)
         log("6) WEATHER TAGS  (rain/snow/fog, multi-label, P/R/F1 in %)")
         log("=" * 68)
-        gt_t = {u: labels[u]["rain_snow_fog"] for u in tag_uuids}
-        pr_t = {u: results[u]["rain_snow_fog"] for u in tag_uuids}
-        exact = sum(gt_t[u] == pr_t[u] for u in tag_uuids) / len(tag_uuids)
-        log(f"  clips          : {len(tag_uuids)}")
-        log(f"  exact set match: {100 * exact:.1f}")
+        log(f"  clips          : {tags['n']}")
+        log(f"  exact set match: {100 * tags['exact']:.1f}")
         log("")
         log(f"  {'tag':<16}{'n':>4}{'P':>8}{'R':>8}{'F1':>8}"
             f"{'TP':>5}{'FP':>5}{'FN':>5}")
         log("  " + "-" * 59)
-        micro = [0, 0, 0]
-
-        def tag_row(name, hit_g, hit_p):
-            tp = sum(hit_g(u) and hit_p(u) for u in tag_uuids)
-            fp = sum(not hit_g(u) and hit_p(u) for u in tag_uuids)
-            fn = sum(hit_g(u) and not hit_p(u) for u in tag_uuids)
-            p, r, f = prf(tp, fp, fn)
-            log(f"  {name:<16}{tp + fn:>4}{100*p:>8.1f}{100*r:>8.1f}"
-                f"{100*f:>8.1f}{tp:>5}{fp:>5}{fn:>5}")
-            return tp, fp, fn
-
-        for t in WEATHER_TAGS:
-            c = tag_row(t, lambda u, t=t: t in gt_t[u],
-                        lambda u, t=t: t in pr_t[u])
-            micro = [a + b for a, b in zip(micro, c)]
-        log("  " + "-" * 59)
-        log(f"  {'micro':<16}{micro[0] + micro[2]:>4}"
-            + "".join(f"{100*x:>8.1f}" for x in prf(*micro))
-            + f"{micro[0]:>5}{micro[1]:>5}{micro[2]:>5}")
-        # 태그를 하나라도 단 클립 = 악천후 클립. 어느 태그인지는 따지지 않는다.
-        tag_row("any (bad wx)", lambda u: bool(gt_t[u]), lambda u: bool(pr_t[u]))
+        for row in tags["rows"]:
+            if row["name"] == "micro":
+                log("  " + "-" * 59)
+            log(f"  {row['name']:<16}{row['support']:>4}"
+                f"{100 * row['precision']:>8.1f}{100 * row['recall']:>8.1f}{100 * row['f1']:>8.1f}"
+                f"{row['tp']:>5}{row['fp']:>5}{row['fn']:>5}")
 
     log("")
     log(f"[saved] {args.out or run_dir / 'evaluation.log'}")

@@ -130,9 +130,9 @@ CLIP_CSV_COLUMNS = [
     "uuid", "n_frames", "verdict", "n_classes",
     "classes", "parse_ok", "observation", "ego_behavior",
     "unusual_elements",
-    # 묶음 점수(0~4). "Dynamic object=2|Driving environment=0" 형태로 한 칸에
-    # 담는다 - 묶음마다 열을 만들면 scene_category.json 의 묶음을 고칠 때마다
-    # 열 구성이 달라져 실행 간 병합이 깨진다. score_reason 은 묶음별 근거를
+    # 그룹 점수(0~4). "Dynamic object=2|Driving environment=0" 형태로 한 칸에
+    # 담는다 - 그룹마다 열을 만들면 scene_category.json 의 그룹을 고칠 때마다
+    # 열 구성이 달라져 실행 간 병합이 깨진다. score_reason 은 그룹별 근거를
     # "Dynamic object: ... | Driving environment: ..." 로 이은 것.
     "group_scores", "score_reason",
     # 그중 최댓값. 시각화 폴더를 나누는 데만 쓴다.
@@ -150,7 +150,7 @@ CLIP_CSV_COLUMNS = [
     # 끈 실행은 빈 칸. 맨 뒤에 붙인다 - 이 열이 생기기 전 실행의 CSV 는 헤더가
     # 달라 --resume 으로 이어 쓸 수 없다(qwen_runner 가 헤더를 대조해 멈춘다).
     "time_spans",
-    # 묶음 점수로 합치기 전 칸별 점수 "Dynamic object=2|Driving environment=1|
+    # 그룹 점수로 합치기 전 칸별 점수 "Dynamic object=2|Driving environment=1|
     # Unpaved road=3". group_scores 는 칸을 max 로 합친 값이라, 따로 재는
     # 클래스(Unpaved road)와 나머지를 채점에서 나누려면 이 값이 필요하다.
     # time_spans 처럼 맨 뒤에 붙였다 - 이전 실행의 CSV 는 --resume 불가.
@@ -486,13 +486,13 @@ def run_clip_inference(uuids, labels, class_menu,
     <viz_dir>/{normal,special}/score_<N>/<uuid>/ 로 나눠 담는다. 둘 다 None
     이면 예전 방식(viz_only_edge + not_save_low)으로 동작한다.
 
-    not_save_low=True(기본)면 거기서 한 번 더 거른다: 묶음 점수가 전부
+    not_save_low=True(기본)면 거기서 한 번 더 거른다: 그룹 점수가 전부
     1 이하인 Special 클립은 저장하지 않는다 - 클래스는 나열됐지만 자차에 영향이
     없다고 모델 스스로 판단한 경우다. 탐지(scenario_types, CSV)는 건드리지
     않고 시각화 대상만 줄인다 - 이 필터가 틀려도 재추론 없이 CSV 로 다시
     뽑을 수 있다.
 
-    score_classes 는 5단계(묶음 점수)를 끈다. 끄면 프롬프트와 출력
+    score_classes 는 5단계(그룹 점수)를 끈다. 끄면 프롬프트와 출력
     스키마에서 빠지고 CSV 에서 빈 칸이 되며 tier_score 도 비게 된다. 값이
     없으면 not_save_low 조건이 성립하지 않아 그 필터는 저절로 무력화된다.
     """
@@ -762,7 +762,7 @@ def run_clip_inference(uuids, labels, class_menu,
                 # 예전 방식으로 호출된 경우 - 기존 동작을 그대로 유지한다.
                 want_viz = is_special or not viz_only_edge
                 if want_viz and not_save_low and is_special:
-                    # 묶음 점수가 전부 1 이하면 모델이 "클래스는 있지만 자차에
+                    # 그룹 점수가 전부 1 이하면 모델이 "클래스는 있지만 자차에
                     # 영향 없음"으로 본 것이다. 점수를 끈 실행에서는 tier_score
                     # 가 None 이라 이 조건이 성립하지 않아 필터가 저절로
                     # 무력화된다.
@@ -787,7 +787,7 @@ def run_clip_inference(uuids, labels, class_menu,
                                 for c in targets]
                 else:
                     # <viz_dir>/{normal,special}/score_<N>/<uuid>/ 로 나눈다.
-                    # 묶음 점수의 최댓값(0~4). 점수를 끈 실행이면 score_unknown.
+                    # 그룹 점수의 최댓값(0~4). 점수를 끈 실행이면 score_unknown.
                     bucket = "special" if is_special else "normal"
                     score_dir = score_dirname(result.get("tier_score"))
                     out_dirs = [viz_path / bucket / score_dir / uuid

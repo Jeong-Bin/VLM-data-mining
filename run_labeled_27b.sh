@@ -173,7 +173,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/run_naming.sh"
 gpu_preflight "$GPUS" || exit 3
 
 RUN_TS="$(date +%Y%m%d_%H%M%S)"
-new_run_dir labeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
+new_run_dir || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
 
 OPTS="--single-view --num-shards 1 --shard-id 0 --model $MODEL"
 [ -n "${DATA:-}" ]              && OPTS="$OPTS --data $DATA"

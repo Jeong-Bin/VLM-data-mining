@@ -4,7 +4,7 @@
 프롬프트 문장은 세 파일의 모듈 상수에 있다.
   prompts.py          P_* 템플릿(단계 지시, 과제 설명, JSON 양식, 이어 묻기 ...)과
                       날씨 눈금(WEATHER_SCALES / WEATHER_ONLY)
-  constrained_tier.py 주행 난이도 기준표(묶음/클래스별 0~4 칸 문장과 제목)
+  constrained_tier.py 주행 난이도 기준표(그룹/클래스별 0~4 칸 문장과 제목)
 문장을 어느 조건에서 어떤 순서로 잇는지는 edge_case_mining.py 등의 코드가 정하고,
 여기서는 문장만 다룬다.
 
@@ -47,13 +47,13 @@ PH = {
     "behavior_facts": "egomotion 이 만든 자차 주행 요약 문장",
     "step_no": "이 단계의 번호 (켠 옵션에 따라 달라짐)",
     "prev_step": "바로 앞 단계 번호",
-    "who": "채점할 묶음 이름 ('each group - A and B -' / 'the group A')",
-    "rubric_body": "묶음별 기준표 (기준표 항목 + score_examples)",
+    "who": "채점할 그룹 이름 ('each group - A and B -' / 'the group A')",
+    "rubric_body": "그룹별 기준표 (기준표 항목 + score_examples)",
     "behavior_hint": "자차 감속 해석 주의 문장 (egomotion 일 때만)",
     "own_scale": "따로 재는 클래스(Unpaved road)의 구간 채점 문장",
     "name": "이름 (클래스 / 날씨 축)",
     "scale": "눈금 (예: 0, 1 or 3 / 기준표 칸 목록)",
-    "group": "묶음 이름 (Dynamic object / Driving environment)",
+    "group": "그룹 이름 (Dynamic object / Driving environment)",
     "wmin": "날씨 최솟값 (0)",
     "wmax": "날씨 최댓값 (4)",
     "factors": "날씨 4축 (축 문장 + 눈금) 전체",

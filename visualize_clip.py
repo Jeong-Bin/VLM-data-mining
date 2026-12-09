@@ -171,7 +171,7 @@ def weather_lines(result: dict, gt: dict | None = None) -> list[str]:
                      + (f": {why}" if why else ""))
     return lines
 
-# 클래스 -> 묶음 이름.
+# 클래스 -> 그룹 이름.
 #
 # scene_category.json 을 읽어 채우되, 못 읽으면 빈 채로 둔다. 시각화가 씬
 # 파일을 못 찾았다고 해서 영상 생성이 실패하면 안 된다.
@@ -179,7 +179,7 @@ SCENARIO_OF = {}
 
 
 def load_scenario_map(scene_json) -> None:
-    """scene_category.json 에서 클래스->묶음 표를 읽어 둔다."""
+    """scene_category.json 에서 클래스->그룹 표를 읽어 둔다."""
     try:
         data = json.loads(Path(scene_json).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -224,10 +224,10 @@ def class_score_lines(result: dict, gt: dict | None) -> list[str]:
         lines.append("• GT   : " + (", ".join(_sorted_names(gt.get("classes")))
                                    or "None"))
     lines.append("• Pred : " + (", ".join(_sorted_names(pred_cats)) or "None"))
-    # 근거는 " | " 로 이어 붙어 온다(parse_nureasoning_output). "<묶음>: ..."
-    # 조각은 그 묶음 점수 줄 바로 밑에 단다. 따로 재는 클래스(Unpaved
-    # road=3: ...) 조각은 앞 묶음의 근거에 이어 붙인다 - 그 칸도 그 묶음
-    # 점수에 합쳐지기 때문. 묶음 이름이 없는 조각(recheck 가 쓴 근거 등)은
+    # 근거는 " | " 로 이어 붙어 온다(parse_nureasoning_output). "<그룹>: ..."
+    # 조각은 그 그룹 점수 줄 바로 밑에 단다. 따로 재는 클래스(Unpaved
+    # road=3: ...) 조각은 앞 그룹의 근거에 이어 붙인다 - 그 칸도 그 그룹
+    # 점수에 합쳐지기 때문. 그룹 이름이 없는 조각(recheck 가 쓴 근거 등)은
     # 맨 끝에 그대로 둔다.
     why = (result.get("score_reason") or "").strip()
     reason, rest, cur = {}, [], None

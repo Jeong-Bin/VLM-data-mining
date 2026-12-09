@@ -412,11 +412,7 @@ if [ -n "${RESUME_DIR:-}" ]; then
   RESUME_FLAG="--resume"
 else
   RUN_TS="$(date +%Y%m%d_%H%M%S)"
-  if [ -n "${EVAL_LABELS:-}" ]; then
-    new_run_dir labeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
-  else
-    new_run_dir unlabeled || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
-  fi
+  new_run_dir || { echo "[error] 결과 폴더를 만들지 못했습니다 (--data ${DATA:-})" >&2; exit 2; }
 fi
 
 {

@@ -14,8 +14,8 @@
   포함) 캐시에 쌓인 key 전체와 곱해 그 한 줄의 어텐션을 직접 계산한다. 출력에는
   아무것도 되돌려 주지 않으므로 생성 결과는 그대로다.
 
-  영상 토큰은 Qwen3-VL 이 프레임 2장을 한 묶음으로 넣는다(temporal_patch_size=2).
-  묶음마다 "<t seconds>" 표시 뒤에 <|video_pad|> 가 이어 붙으므로, 연속된
+  영상 토큰은 Qwen3-VL 이 프레임 2장을 한 그룹으로 넣는다(temporal_patch_size=2).
+  그룹마다 "<t seconds>" 표시 뒤에 <|video_pad|> 가 이어 붙으므로, 연속된
   video_pad 한 덩어리가 한 시간 칸이다. 2fps 면 칸 하나가 1초([g, g+1) 초)다.
   한 줄의 어텐션을 칸마다 더하고 head 평균을 낸 값이 그 층·그 토큰의 시간 곡선이다.
 
@@ -249,8 +249,8 @@ def curves_for(rows: np.ndarray, gen_ids, tokenizer, classes: list[str],
                     고른 토큰(scenario_types 안의 첫 토큰)과 점수 근거 문장 중
                     그 장르를 다룬 부분("Animal: ...")의 토큰을 합쳐 평균한다.
       "name":       {장르: 곡선} - 이름 토큰만
-      "score":      {묶음: 곡선} - 점수 숫자 토큰만
-      "reason":     {묶음: 곡선} - 근거 문장 전체
+      "score":      {그룹: 곡선} - 점수 숫자 토큰만
+      "reason":     {그룹: 곡선} - 근거 문장 전체
       "tokens":     {이름: [행 번호...]} - 어느 토큰을 썼는지
     """
     text, spans = token_char_spans(gen_ids, tokenizer)

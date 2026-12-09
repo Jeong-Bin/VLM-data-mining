@@ -331,7 +331,7 @@ def apply(run_dir: Path, min_score: int = 2):
             if with_scores:
                 scores[a["group"]] = max(scores.get(a["group"], 0), a["score"])
                 # 칸별 점수도 같이 올린다 - 따로 재는 클래스는 제 칸, 나머지는
-                # 묶음 칸(build_question 이 같은 기준표로 점수를 물었다).
+                # 그룹 칸(build_question 이 같은 기준표로 점수를 물었다).
                 f = a["class"] if a["class"] in CLASS_RUBRICS else a["group"]
                 fields[f] = max(fields.get(f, 0), a["score"])
             reasons.append(f"recheck {a['class']}: {a['reason']}")
