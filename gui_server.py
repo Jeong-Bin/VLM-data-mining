@@ -79,13 +79,15 @@ def list_label_files() -> list[str]:
 
 
 def list_eval_label_files() -> list[str]:
-    """채점에 쓸 수 있는 라벨 파일. [라벨링&추론] 탭의 결과도 고를 수 있다.
-
-    라벨 편집 탭에는 넣지 않는다 - nas_labels 의 labels.json 은 이력에서 다시
-    만들어지는 파일이라 직접 고치면 사라진다.
-    """
-    return list_label_files() + sorted(
-        str(p.relative_to(ROOT)) for p in (ROOT / "nas_labels").glob("*/labels.json"))
+    """기존 평가용 파일과 NAS 데이터셋의 현재 휴먼 라벨 식별자."""
+    paths = set((ROOT / "nas_labels").glob("*/labels.json"))
+    live = []
+    if NL is not None:
+        for ds in NL.datasets.values():
+            if ds.clip_labels_dir is not None:
+                paths.discard(ROOT / "nas_labels" / ds.id / "labels.json")
+                live.append(_rel_root(dataset_gt_path(ds)))
+    return list_label_files() + sorted(live + [_rel_root(p) for p in paths])
 
 
 def inference_datasets() -> list[dict]:
@@ -476,11 +478,15 @@ def _rel_root(p: Path) -> str:
 
 def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
     """한 실행의 성능 리포트 + 클래스별 TP/FP/FN uuid 목록."""
-    labels_path = Path(labels_path) if labels_path else labels_path_for_run(run_dir)
-    if not labels_path.exists():
+    try:
+        if labels_path is None:
+            labels_path = labels_path_for_run(run_dir)
+            truth, meta, skipped, _ = EV.load_labels(labels_path)
+        else:
+            labels_path = Path(labels_path)
+            truth, meta, skipped, _ = EV.parse_label_doc(read_label_doc(str(labels_path)))
+    except FileNotFoundError:
         return {"error": f"labels not found: {labels_path}"}
-
-    truth, meta, skipped, _ = EV.load_labels(labels_path)
     pred = EV.load_results(run_dir)
     if not pred:
         return {"error": f"no clip_results*.csv in {run_dir.name}"}
@@ -621,18 +627,18 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
 def clip_detail(uuid: str, run_dir: Path | None, labels_path: Path) -> dict:
     """클립 하나의 GT / 예측 / 시각화 경로."""
     out = {"uuid": uuid}
-    truth, _, _, _ = EV.load_labels(labels_path)
+    doc = read_label_doc(str(labels_path))
+    truth, _, _, _ = EV.parse_label_doc(doc)
     if uuid in truth:
         t = truth[uuid]
         out["truth"] = {"classes": sorted(t["classes"]),
                         "scores": t["scores"],
                         "note": t["note"],
                         # 날씨는 EV.load_labels 가 버리므로 따로 읽는다.
-                        "weather": gt_weather(labels_path).get(uuid)}
+                        "weather": gt_weather(doc).get(uuid)}
         # 편집기가 다시 저장할 필드는 원래 값을 채워 보낸다 - 안 채우면
         # 입력칸의 기본값(false, 빈 칸)이 저장 때 기존 값을 덮어쓴다.
-        raw = (json.loads(Path(labels_path).read_text(encoding="utf-8"))
-               .get("clips", {}).get(uuid, {}))
+        raw = doc.get("clips", {}).get(uuid, {})
         for k in ("influenced_ego", "is_night", "rain_snow_fog"):
             out["truth"][k] = raw.get(k)
     if run_dir is not None:
@@ -991,17 +997,13 @@ def search_nas_clips(q: dict) -> dict:
                 for v in r["difficulty"].values())}
 
 
-def gt_weather(labels_path: Path) -> dict:
+def gt_weather(data: dict) -> dict:
     """{uuid: {축: 점수}} - 정답 라벨의 난이도.
 
     EV.load_labels 는 채점에 쓰는 필드만 돌려주고 weather 는 버린다.
     그 함수는 CLI 채점도 같이 쓰므로 반환값을 늘리는 대신 여기서 따로 읽는다.
     라벨마다 축이 다 채워져 있지는 않다(실측 286개 중 208개).
     """
-    try:
-        data = json.loads(Path(labels_path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
     clips = data.get("clips", data)
     out = {}
     for uuid, v in clips.items():
@@ -1047,7 +1049,8 @@ def search_clips(q: dict) -> dict:
     틀렸는지 볼 수 있게 한다.
     """
     labels_name = q.get("labels") or Path(config.LABELS_JSON).name
-    truth, _, _, _ = EV.load_labels(ROOT / labels_name)
+    doc = read_label_doc(labels_name)
+    truth, _, _, _ = EV.parse_label_doc(doc)
 
     run = q.get("run")
     pred, pred_rows = {}, {}
@@ -1075,7 +1078,7 @@ def search_clips(q: dict) -> dict:
     # 않는다.
     gt_smin = q.get("score_min", q.get("gt_score_min"))
     gt_smax = q.get("score_max", q.get("gt_score_max"))
-    gt_diff = gt_weather(ROOT / labels_name)
+    gt_diff = gt_weather(doc)
 
     # 예측 기준 조건이 하나라도 걸렸나. 실행을 안 골랐으면 대조할 예측이
     # 없으므로 조용히 무시한다 - 조건을 걸었는데 전부 탈락하는 것보다 낫다.
@@ -1422,20 +1425,16 @@ def write_gt_snapshot(opts: dict, jid: str, keep=None):
     않은 클립을 "결과에 없음"으로 경고하고 matched 가 13/30 처럼 찍힌다.
     """
     ds = scope_dataset(opts.get("data"))
-    if ds is None or not ds.labels_path.exists():
+    if ds is None:
         return None
     SCOPE_DIR.mkdir(parents=True, exist_ok=True)
     p = SCOPE_DIR / f"{jid}.gt_labels.json"
     with ds.lock:
         ds._sync()
-        if keep is None:
-            shutil.copyfile(ds.labels_path, p)
-            return p
-        doc = json.loads(ds.labels_path.read_text(encoding="utf-8"))
-    want = set(keep)
-    doc["clips"] = {u: v for u, v in doc.get("clips", {}).items() if u in want}
-    doc.setdefault("_meta", {})["scope"] = (f"{opts.get('scope')} - 이 실행이 추론한 "
-                                           f"{len(doc['clips'])}클립만 남긴 사본")
+        doc = ds.labels_doc(set(keep) if keep is not None else None)
+    if keep is not None:
+        doc.setdefault("_meta", {})["scope"] = (f"{opts.get('scope')} - 이 실행이 추론한 "
+                                               f"{len(doc['clips'])}클립만 남긴 사본")
     p.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     return p
 
@@ -1446,12 +1445,18 @@ def write_gt_snapshot(opts: dict, jid: str, keep=None):
 _LABEL_UUIDS: dict[str, tuple[float, frozenset]] = {}
 
 
+def dataset_gt_path(ds) -> Path:
+    """NAS의 현재 GT 식별자. 기존 labels.json 경로는 과거 실행이 참조할 수 있다."""
+    if ds.clip_labels_dir is not None:
+        return ROOT / "nas_labels" / ds.id / "current"
+    return ds.labels_path
+
+
 def _nl_dataset_of(path: Path):
-    """라벨 파일이 [라벨링&추론] 결과(nas_labels/<id>/labels.json)면 그 데이터셋."""
     if NL is None:
         return None
     for ds in NL.datasets.values():
-        if ds.labels_path.resolve() == path.resolve():
+        if dataset_gt_path(ds).resolve() == path.resolve():
             return ds
     return None
 
@@ -1463,7 +1468,7 @@ def read_label_doc(name: str) -> dict:
     if ds is not None:
         with ds.lock:
             ds._sync()
-            return json.loads(ds.labels_path.read_text(encoding="utf-8"))
+            return ds.labels_doc()
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -1505,8 +1510,8 @@ def single_auto_labels(opts: dict, hits: list[str]):
         return None
     pref = []
     ds = scope_dataset(opts.get("data")) if opts.get("mode") == "nas" else None
-    if ds is not None and ds.labels_path.is_relative_to(ROOT):
-        pref.append(str(ds.labels_path.relative_to(ROOT)))
+    if ds is not None:
+        pref.append(_rel_root(dataset_gt_path(ds)))
     pref.append(newest_of(list_label_files(), Path(config.LABELS_JSON).name))
     for name in pref:
         if name in hits:
@@ -1534,7 +1539,8 @@ def write_single_labels(opts: dict, uuid: str, jid: str):
                          scope=f"단일 클립 추론 - {src} 에서 이 클립만 남긴 사본"),
            "clips": {uuid: clips[uuid]}}
     # 파일 이름에 원본을 남긴다 - evaluation.log 의 labels 줄만 봐도 알 수 있게.
-    stem = Path(src).parent.name if Path(src).name == "labels.json" else Path(src).stem
+    path = Path(src)
+    stem = path.parent.name if path.name in ("current", "labels.json") else path.stem
     SINGLE_DIR.mkdir(parents=True, exist_ok=True)
     p = SINGLE_DIR / f"{jid}.{stem}.json"
     p.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1594,7 +1600,7 @@ def parse_gpus(spec) -> list[int] | None:
     return gpus
 
 
-# 오토라벨: [NAS 추론 결과]의 실행 하나를 [라벨링&추론]의 미검수 오토라벨로 보낸다.
+# 오토라벨: [추론 결과]의 실행 하나를 해당 데이터셋의 오토라벨로 저장한다.
 # 대상 데이터셋은 그 실행의 --data 로 정한다(local = pav_sample 은 라벨 저장소가 없다).
 def autolabel_target(name: str):
     """실행 이름 -> (실행 폴더, [라벨링&추론] 데이터셋, 모델 id). 안 되면 ValueError."""
@@ -1898,7 +1904,11 @@ def build_command(opts: dict, jid: str = "adhoc") -> list[str]:
 
     # 라벨은 채점용이라 NAS 마이닝에는 없다(대조할 정답이 없다).
     if not nas and opts.get("labels") and not single:
-        cmd += ["--labels", str(ROOT / opts["labels"])]
+        labels_path = ROOT / opts["labels"]
+        ds = _nl_dataset_of(labels_path)
+        if ds is not None and ds.clip_labels_dir is not None:
+            labels_path = write_gt_snapshot({"data": ds.id}, jid)
+        cmd += ["--labels", str(labels_path)]
     # 반대로 --limit-clips 는 마이닝 전용 - 라벨 클립은 uuid 로 흩어져 있어
     # 앞에서 N개를 자를 수 없다. 추론 범위를 좁혔으면 목록 파일에서 이미 잘랐다.
     scope_file = write_scope_file(opts, jid) if nas and not single else None
@@ -2026,8 +2036,8 @@ def preset_run_options(d: dict) -> dict:
 
 def autolabel_after(j: dict, proc) -> None:
     """[오토 레이블]에서 시작한 작업(opts.autolabel): 성공으로 끝나면 결과(clip_results_all.csv,
-    재확인까지 반영)를 그 데이터셋의 미검수 오토라벨로 보낸다 - [추론 결과]의 "오토라벨로 보내기"와
-    같은 동작이다(사람 라벨이 있는 클립은 건너뛴다). 결과는 작업 로그 끝과 서버 로그에 남는다.
+    재확인까지 반영)를 그 데이터셋의 오토라벨로 보낸다. [추론 결과]의 "오토라벨로 보내기"와
+    같은 동작이다. 결과는 작업 로그 끝과 서버 로그에 남는다.
     브라우저가 닫혀 있어도 보내도록 작업마다 스레드 하나가 끝나기를 기다린다."""
     rc = proc.wait()
     if rc != 0:
@@ -2051,8 +2061,8 @@ def autolabel_after(j: dict, proc) -> None:
         else:
             raise RuntimeError("클립 목록 준비가 끝나지 않았습니다")
         j["autolabel"] = dict(res, dataset=ds.id)
-        msg = (f"[autolabel] {name} -> [휴먼 레이블] {ds.name}: 새로 넣음 {res['send']} · "
-               f"교체 {res['replace']} · 건너뜀(사람 라벨 있음 {res['labeled']}, 이미 보냄 "
+        msg = (f"[autolabel] {name} -> [오토 레이블] {ds.name}: 새로 넣음 {res['send']} · "
+               f"교체 {res['replace']} (등록·교체 중 휴먼 라벨 있음 {res['with_human']}) · 건너뜀(이미 보냄 "
                f"{res['same']}, 답을 못 읽음 {res['bad']}, 데이터셋에 없음 {res['missing']})")
     except Exception as e:                     # noqa: BLE001 - 작업 자체는 끝났다
         j["autolabel"] = {"error": f"{type(e).__name__}: {e}"}
@@ -2422,7 +2432,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/api/labels":
             name = q.get("labels") or Path(config.LABELS_JSON).name
-            data = read_labels_file(name)
+            ds = _nl_dataset_of(ROOT / name)
+            data = read_label_doc(name) if ds is not None else read_labels_file(name)
             clips = data.get("clips", {})
             return self._json({"labels": name, "meta": data.get("_meta", {}),
                                "count": len(clips)})
@@ -2435,9 +2446,10 @@ class Handler(BaseHTTPRequestHandler):
                                                reverse=True)]})
 
         if p == "/media":
+            from nas_labeling import STORE, clip_label_root
             rel = q.get("path", "")
-            # 계정/세션 해시가 있는 라벨 저장소는 내주지 않는다.
-            if _safe_under(ROOT / "nas_labels", ROOT / rel):
+            if any(_safe_under(base, ROOT / rel) for base in
+                   (ROOT / "nas_labels", STORE, clip_label_root())):
                 return self._err("forbidden", 403)
             return self._send_file(ROOT / rel, download=q.get("dl") == "1")
 
@@ -2542,7 +2554,7 @@ class Handler(BaseHTTPRequestHandler):
                                "scenes": list_scene_files()})
 
         if p == "/api/autolabel":
-            # send: 미검수 오토라벨로 보낸다 / withdraw: 그 실행이 보낸 미검수 것을 거둔다.
+            # send: 오토라벨 저장 / withdraw: 이 실행의 검수 대기 오토라벨 회수.
             # dry 면 세기만 한다 - 화면이 수를 보여 주고 확인을 받은 뒤 다시 부른다.
             name = b.get("name") or ""
             try:

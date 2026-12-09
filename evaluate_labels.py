@@ -74,7 +74,10 @@ def load_labels(path: Path):
     아예 없고, 그것 때문에 클립을 빼면 1~3 번 채점의 표본까지 조용히 줄어든다.
     없는 축은 None 으로 두고 5) 섹션에서만 제외한다.
     """
-    data = json.loads(path.read_text(encoding="utf-8"))
+    return parse_label_doc(json.loads(path.read_text(encoding="utf-8")))
+
+
+def parse_label_doc(data: dict):
     clips = data.get("clips", data)
     out, skipped = {}, []
     mismatches = {"out_of_range": []}

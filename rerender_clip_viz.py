@@ -103,7 +103,7 @@ def main():
     ap.add_argument("--gt-labels", default=None,
                     help="패널 GT 로 쓸 라벨 파일 (기본: 실행 때 쓴 것). 예전 NAS "
                          "실행은 NVIDIA 라벨이 기본이라 다른 데이터셋은 GT:- 로 "
-                         "그려졌다 - nas_labels/<데이터셋>/labels.json 을 주면 고쳐 그린다")
+                         "그려졌다 - nas_labeling.py export-gt로 만든 JSON을 주면 고쳐 그린다")
     ap.add_argument("--layout", choices=["vertical", "horizontal"], default=None,
                     help="시각화 배치. vertical: 영상 아래에 추론 결과, horizontal: 영상 "
                          "오른쪽에 추론 결과 (기본: 실행 때 쓴 것, 기록이 없으면 vertical)")

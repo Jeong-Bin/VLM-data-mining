@@ -5,25 +5,25 @@ NAS 데이터셋의 클립을 하나씩 보며 사람이 직접 라벨을 매기
 여러 라벨러가 동시에 쓰므로 계정(로그인), 작업 중 표시, 수정 충돌 검사,
 수정 이력을 같이 둔다. gui_server 와 같은 이유로 표준 라이브러리만 쓴다.
 
-저장 구조 (nas_labels/):
+저장 구조:
+  Labels/<NAS>/<원본 경로>/<clip_id>/{human_labels,auto_labels}/
+                              현재 <clip_id>.json 및 클립별 history.jsonl.
+  nas_labels/ 아래의 운영 데이터:
   users.json                  계정. 비밀번호는 PBKDF2 해시만 둔다. git 제외.
   sessions.json               로그인 세션. 토큰의 sha256 만 둔다. git 제외.
   <dataset_id>/history.jsonl  모든 생성/수정/삭제 기록 - 정본(append-only)
-  <dataset_id>/labels.json    현재 라벨. test_label_333_diff3.json 과 같은
-                              양식이라 evaluate_labels.py 에 그대로 넣을 수 있다.
-                              클립마다 마지막으로 저장한 사람을 "labeler":
-                              {"id", "name"} 로 붙인다(이름은 users.json 기준).
   <dataset_id>/assignments.jsonl  청크 분배 기록 - 정본(append-only)
   <dataset_id>/assignments.json   라벨러별 현재 할당 청크(보기용 결과물)
   <dataset_id>/auto_history.jsonl 오토라벨(VLM 추론 결과를 라벨 양식으로 바꾼 것)
-                              기록 - append-only. labels.json 에는 들어가지 않는다:
-                              사람이 검수해 저장해야 라벨(GT)이 된다.
+                              기록 - append-only. 사람이 검수해 저장하면 GT가 된다.
 
-오토라벨 -> 검수: [NAS 추론 결과]에서 실행 하나를 오토라벨로 보내면, 사람 라벨이
-없는 클립마다 모델 답이 "미검수" 오토라벨로 쌓인다. [라벨링&추론]에서 그 클립을
-열면 양식이 모델 값으로 채워져 있고, 사람이 고치거나 그대로 저장하면 그 사람의
-라벨이 된다(이력에 from_auto: 실행 이름과 모델 값에서 바꾼 칸). 미검수 오토라벨은
-채점 GT 나 [NAS 추론]의 "라벨링 완료" 범위에 섞이지 않는다.
+현재 휴먼 라벨 전체가 필요한 평가는 기존 {"_meta": ..., "clips": ...} 형식으로
+GUI가 내보낸다. 기존 실행이 참조한 nas_labels/<dataset_id>/labels.json은 보관한다.
+
+오토라벨 -> 검수: [추론 결과]에서 실행 하나를 오토라벨로 보내면 모델 답을 저장한다.
+휴먼 라벨이 없는 클립은 [휴먼 레이블]에서 모델 값으로 양식을 채운다. 사람이 고치거나
+그대로 저장하면 휴먼 라벨이 된다(이력에 from_auto: 실행 이름과 모델 값에서 바꾼 칸).
+휴먼 라벨이 있는 클립도 새 오토라벨을 저장하며 GT는 기존 휴먼 라벨을 계속 사용한다.
 
 여러 라벨러가 써도 파일은 데이터셋당 한 벌이다. 라벨러는 각자 PC 의
 브라우저로 이 서버(gui_server.py --host 0.0.0.0)에 접속할 뿐이고, 쓰는 것은
@@ -37,9 +37,8 @@ PC 에 별도 파일이 생기므로 그렇게 쓰지 않는다.
 정본이 history.jsonl 인 이유:
   "누가 언제 어떻게 고쳤나"는 이력에만 있고, 라벨 파일과 이력을 따로 쓰면
   둘 사이에서 프로세스가 죽었을 때 서로 어긋난다. 이력을 먼저 쓰고(fsync)
-  라벨 파일은 이력을 다시 읽어 만든 결과물로 둔다. 서버를 띄울 때 이력으로
-  라벨을 재구성해서 labels.json 과 다르면 labels.json 을 백업한 뒤 고쳐 쓴다
-  (손으로 labels.json 을 고쳐도 반영되지 않는다 - 고칠 것은 GUI 로 고친다).
+  변경된 클립의 파일을 갱신한다. 갱신이 중단되면 이력에서 클립별 파일을 복구한다.
+  기존 클립별 파일 생성은 python3 nas_labeling.py migrate-clips 로도 할 수 있다.
 
 [로컬 라벨링] 탭: 이 서버의 pav_sample 클립을 같은 화면으로 라벨링한다. 라벨 파일
 test_label_*.json 하나가 데이터셋 하나(id "local.<파일 이름>")이고, 그 파일을 직접
@@ -59,6 +58,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import fcntl
 import getpass
 import hashlib
 import hmac
@@ -72,7 +72,8 @@ import sys
 import threading
 import time
 from datetime import datetime
-from pathlib import Path
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent
 DATASETS_JSON = Path(os.environ.get("NAS_DATASETS_JSON") or ROOT / "nas_datasets.json")
@@ -98,6 +99,23 @@ RSF = ("rain", "snow", "fog")
 NOTE_MAX = 4000
 
 
+def clip_label_root(store: Path = STORE) -> Path:
+    default = ROOT / "Labels" if store == ROOT / "nas_labels" else store / "Labels"
+    return Path(os.environ.get("NAS_CLIP_LABEL_ROOT") or default).resolve()
+
+
+def dataset_label_dir(cfg: dict, store: Path) -> Path:
+    nas = cfg.get("nas", "E2E_NAS")
+    path = PurePosixPath(cfg["nas_path"])
+    parts = path.parts[1:]
+    if parts and re.fullmatch(r"volume\d+", parts[0]):
+        parts = parts[1:]
+    if (not re.fullmatch(r"[A-Za-z0-9_-]+", nas) or not path.is_absolute()
+            or not parts or ".." in parts):
+        raise ValueError(f"라벨 저장 경로를 만들 수 없습니다: {cfg['id']}")
+    return clip_label_root(store).joinpath(nas, *parts)
+
+
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -111,6 +129,27 @@ def _atomic_write(path: Path, text: str):
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def _file_stamp(path: Path) -> tuple[int, int, int]:
+    try:
+        st = path.stat()
+        return st.st_ino, st.st_size, st.st_mtime_ns
+    except FileNotFoundError:
+        return 0, 0, 0
+
+
+@contextmanager
+def _append_journal(path: Path):
+    with path.open("ab+") as f:
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":
+                f.write(b"\n")
+                f.flush()
+        yield f
+        f.flush()
+        os.fsync(f.fileno())
 
 
 class Conflict(Exception):
@@ -572,7 +611,7 @@ class Dataset:
     def __init__(self, cfg: dict, mounts: dict, schema: Schema, store: Path,
                  shared_sources=()):
         self.id = cfg["id"]
-        if not re.match(r"^[A-Za-z0-9_.-]+$", self.id):
+        if self.id in (".", "..") or not re.fullmatch(r"[A-Za-z0-9_.-]+", self.id):
             raise ValueError(f"데이터셋 id 에 쓸 수 없는 문자: {self.id}")
         # 화면 이름. name 은 결과 폴더 이름으로도 쓰이므로 화면용 display_name 을 따로 둔다.
         self.name = cfg.get("display_name") or cfg.get("name", self.id)
@@ -580,7 +619,7 @@ class Dataset:
         self.view = cfg.get("view", "camera_front_wide_120fov")
         # mp4 프레임 속도. [라벨링&추론]의 ←/→ 한 프레임 이동이 쓴다.
         self.fps = float(cfg.get("source_fps") or 30.0)
-        # kind: "nas" = NAS 원본(이력이 정본, labels.json 은 결과물),
+        # kind: "nas" = NAS 원본(이력이 정본, 클립별 JSON은 현재 라벨),
         #       "local" = pav_sample + test_label_*.json 을 직접 고친다(파일이 정본).
         self.kind = cfg.get("kind", "nas")
         self.file_backed = bool(cfg.get("labels_file"))
@@ -593,6 +632,7 @@ class Dataset:
         self.hist_path = self.dir / "history.jsonl"
         self.labels_path = (Path(cfg["labels_file"]) if self.file_backed
                             else self.dir / "labels.json")
+        self.clip_labels_dir = dataset_label_dir(cfg, store) if self.kind == "nas" else None
         self._file_stamp = None
         self.users_path = store / "users.json"
         # 청크 단위 분배. 이력과 같은 이유로 append-only 로그가 정본이고
@@ -607,6 +647,7 @@ class Dataset:
         # 서버 메모리가 버티게. 본문은 클립을 열 때 그 위치에서 읽는다.
         self.auto_path = self.dir / "auto_history.jsonl"
         self.auto: dict[str, tuple[str, str, int]] = {}
+        self.auto_offsets: dict[str, list[int]] = {}
         self.auto_ver = 0
         self._auto_pending = (None, 0)          # ((seq, auto_ver), 개수) 캐시
 
@@ -632,9 +673,24 @@ class Dataset:
         self.ego: frozenset = frozenset()
         self._ego_sig = None
         self._ego_checked = 0.0
-        self._load_history()
-        self._load_assign()
-        self._load_auto()
+        with self._journal_lock():
+            self._load_history()
+            self._load_assign()
+            self._load_auto()
+            self._repair_clip_files()
+
+    @contextmanager
+    def _journal_lock(self):
+        with self.lock, (self.dir / ".labels.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    @contextmanager
+    def label_write(self):
+        with self._journal_lock():
+            self._sync()
+            self._repair_clip_files()
+            yield
 
     @staticmethod
     def _resolve(nas_path: str, mounts: dict) -> Path:
@@ -772,16 +828,10 @@ class Dataset:
         self.events.append((ev["seq"], u))
 
     def _hist_stamp(self):
-        def stamp(p):
-            try:
-                st = p.stat()
-                return (st.st_size, st.st_mtime_ns)
-            except FileNotFoundError:
-                return (0, 0)
         if self.file_backed:
             # 라벨 파일을 손으로(또는 다른 도구가) 고쳐도 다음 폴링 때 다시 읽는다.
-            return stamp(self.hist_path) + stamp(self.labels_path)
-        return stamp(self.hist_path)
+            return _file_stamp(self.hist_path) + _file_stamp(self.labels_path)
+        return _file_stamp(self.hist_path)
 
     def _sync(self):
         """다른 프로세스(import CLI 등)가 이력에 쓴 것을 따라잡는다.
@@ -789,12 +839,14 @@ class Dataset:
         메모리 상태로 seq/rev 를 매기므로, 파일이 바뀐 줄 모르고 쓰면 번호가
         겹친다. 쓰기 직전과 폴링 때 크기/mtime 을 보고 바뀌었으면 다시 읽는다.
         """
-        if self._hist_stamp() == self._stamp:
-            return
-        self.labels, self.audit, self.hist, self.events, self.seq = {}, {}, {}, [], 0
-        self._load_history()
+        if self._hist_stamp() != self._stamp:
+            self.labels, self.audit, self.hist, self.events, self.seq = {}, {}, {}, [], 0
+            self._load_history()
+        if _file_stamp(self.auto_path) != self._auto_stamp:
+            self._load_auto()
 
     def _load_history(self):
+        stamp = self._hist_stamp()
         if self.hist_path.exists():
             with open(self.hist_path, encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -810,22 +862,7 @@ class Dataset:
                               flush=True)
         if self.file_backed:
             self._load_file_labels()
-            self._stamp = self._hist_stamp()
-            return
-        want = self._labels_doc()
-        try:
-            have = json.loads(self.labels_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
-            have = None
-        if have is None or have.get("clips") != want["clips"]:
-            if have is not None:
-                bak = self.labels_path.with_name(
-                    f"labels.json.mismatch-{datetime.now():%Y%m%d_%H%M%S}")
-                shutil.copy2(self.labels_path, bak)
-                print(f"[nas_label] {self.labels_path} 가 이력과 달라 다시 씁니다 "
-                      f"(기존 파일: {bak.name})", flush=True)
-            self._write_labels()
-        self._stamp = self._hist_stamp()
+        self._stamp = stamp
 
     # --- 파일 정본(로컬 라벨링) ---
     def _managed(self) -> set:
@@ -888,44 +925,89 @@ class Dataset:
                 self.labels_path.suffix + ".bak"))
         _atomic_write(self.labels_path, json.dumps(doc, ensure_ascii=False, indent=2))
 
-    def _labeled_clips(self) -> dict:
-        """labels.json 의 clips - 라벨 앞에 마지막으로 저장한 사람을 붙인다.
-
-        self.labels 에는 넣지 않는다 - 저장 때 비교(diff)와 화면에 보내는 라벨은
-        사람이 매긴 값만이어야 한다. 이름은 지금 users.json 의 표시 이름이고,
-        지워진 계정이면 id 를 그대로 쓴다.
-        """
+    def _labeler_names(self) -> dict:
         try:
-            users = json.loads(self.users_path.read_text(encoding="utf-8"))
+            return json.loads(self.users_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            users = {}
-        out = {}
-        for u, lab in self.labels.items():
-            uid = self.audit[u]["updated_by"]
-            name = (users.get(uid) or {}).get("name") or uid
-            out[u] = {"labeler": {"id": uid, "name": name}, **lab}
-        return out
+            return {}
 
-    def _labels_doc(self) -> dict:
+    def _labeler(self, uuid: str, users: dict) -> dict:
+        uid = self.audit[uuid]["updated_by"]
+        return {"id": uid, "name": (users.get(uid) or {}).get("name") or uid}
+
+    def labels_doc(self, keep=None) -> dict:
+        """채점 도구가 읽는 형식으로 현재 휴먼 라벨을 내보낸다."""
+        if self.file_backed:
+            doc = json.loads(self.labels_path.read_text(encoding="utf-8"))
+            if keep is not None:
+                doc["clips"] = {u: v for u, v in doc["clips"].items() if u in keep}
+            return doc
+        users = self._labeler_names()
         who = sorted({a["updated_by"] for u, a in self.audit.items() if u in self.labels})
         last = max((a["updated_at"] for a in self.audit.values()), default="")
         return {"_meta": {"labeled_by": ", ".join(who), "date": last[:10],
                           "source_run": "", "guide": "",
                           "dataset": self.nas_path, "view": self.view,
                           "taxonomy": self.schema.file,
-                          "generated_from": "history.jsonl (nas_labeling.py)"},
-                "clips": self._labeled_clips()}
+                          "generated_from": "NAS human labels (nas_labeling.py)"},
+                "clips": {u: {"labeler": self._labeler(u, users), **lab}
+                          for u, lab in self.labels.items() if keep is None or u in keep}}
 
-    def _write_labels(self):
+    def _write_clip_files(self, kind: str, uuid: str, current, history):
+        directory = self._clip_dir(uuid) / kind
+        directory.mkdir(parents=True, exist_ok=True)
+        _atomic_write(directory / "history.jsonl", "".join(
+            json.dumps(event, ensure_ascii=False) + "\n" for event in history))
+        path = directory / f"{uuid}.json"
+        if current is None:
+            path.unlink(missing_ok=True)
+        else:
+            _atomic_write(path, json.dumps(current, ensure_ascii=False, indent=2) + "\n")
+
+    def _clip_dir(self, uuid: str) -> Path:
+        if uuid in ("", ".", "..") or "/" in uuid or "\\" in uuid or "\0" in uuid:
+            raise ValueError(f"클립 ID를 경로에 쓸 수 없습니다: {uuid!r}")
+        return self.clip_labels_dir / uuid
+
+    def _projection_state(self, kind: str) -> Path:
+        return self.clip_labels_dir / f".{kind}.state"
+
+    def _repair_clip_files(self):
+        """이전 저장소에서 이전하거나 중단된 저장을 정본 이력으로 복구한다."""
+        if self.clip_labels_dir is None:
+            return
+        for kind, stamp in (("human_labels", self._stamp), ("auto_labels", self._auto_stamp)):
+            try:
+                done = self._projection_state(kind).read_text(encoding="utf-8")
+            except FileNotFoundError:
+                done = ""
+            if done != json.dumps(stamp):
+                if kind == "human_labels":
+                    self._write_labels(self.hist)
+                else:
+                    self._write_auto_clips(self.auto_offsets)
+
+    def _write_labels(self, uuids):
         if self.file_backed:
             self._write_file_labels()
             self._stamp = self._hist_stamp()
             return
-        _atomic_write(self.labels_path,
-                      json.dumps(self._labels_doc(), ensure_ascii=False, indent=2))
+        self.clip_labels_dir.mkdir(parents=True, exist_ok=True)
+        users = self._labeler_names()
+        for u in uuids:
+            label = self.labels.get(u)
+            audit = self.audit[u]
+            current = None if label is None else {
+                "uuid": u, "rev": audit["rev"], "ts": audit["updated_at"],
+                "labeler": self._labeler(u, users), "label": label,
+            }
+            self._write_clip_files("human_labels", u, current, self.hist[u])
+        _atomic_write(self._projection_state("human_labels"), json.dumps(self._stamp))
 
     def _record(self, uuid: str, user: str, action: str, before, after,
                 ts: str | None = None, extra: dict | None = None) -> dict:
+        if self.clip_labels_dir is not None:
+            self._clip_dir(uuid)
         ev = {"seq": self.seq + 1, "ts": ts or now_iso(), "user": user,
               "uuid": uuid, "action": action,
               "rev": self.audit.get(uuid, {}).get("rev", 0) + 1,
@@ -934,10 +1016,8 @@ class Dataset:
         if extra:
             ev.update(extra)
         line = json.dumps(ev, ensure_ascii=False) + "\n"
-        with open(self.hist_path, "a", encoding="utf-8") as f:
-            f.write(line)
-            f.flush()
-            os.fsync(f.fileno())
+        with _append_journal(self.hist_path) as f:
+            f.write(line.encode("utf-8"))
         self._apply(ev)
         self._stamp = self._hist_stamp()
         return ev
@@ -945,6 +1025,8 @@ class Dataset:
     # --- 오토라벨 ---
     def _load_auto(self):
         self.auto = {}
+        self.auto_offsets = {}
+        self._auto_stamp = _file_stamp(self.auto_path)
         if self.auto_path.exists():
             off = 0
             with open(self.auto_path, "rb") as f:
@@ -961,21 +1043,46 @@ class Dataset:
 
     def _apply_auto(self, ev: dict, off: int):
         if ev["action"] == "auto":
-            self.auto[ev["uuid"]] = (ev["run"], ev["ts"], off)
+            uuid = ev["uuid"]
+            self.auto[uuid] = (ev["run"], ev["ts"], off)
+            self.auto_offsets.setdefault(uuid, []).append(off)
         elif ev["action"] == "withdraw":
             for u in ev["uuids"]:
                 if self.auto.get(u, ("",))[0] == ev["run"]:
                     del self.auto[u]
+                    self.auto_offsets.setdefault(u, []).append(off)
+
+    def _write_auto_clips(self, uuids):
+        self.clip_labels_dir.mkdir(parents=True, exist_ok=True)
+        if uuids:
+            with self.auto_path.open("rb") as f:
+                for u in uuids:
+                    history = []
+                    for offset in self.auto_offsets[u]:
+                        f.seek(offset)
+                        event = json.loads(f.readline())
+                        if event["action"] == "withdraw":
+                            event.pop("uuids")
+                            event["uuid"] = u
+                        history.append(event)
+                    self._write_clip_files("auto_labels", u,
+                                           history[-1] if u in self.auto else None, history)
+        _atomic_write(self._projection_state("auto_labels"), json.dumps(self._auto_stamp))
 
     def _write_auto(self, events: list[dict]):
-        with open(self.auto_path, "ab") as f:
+        offsets = []
+        with _append_journal(self.auto_path) as f:
             for ev in events:
-                off = f.tell()
+                offsets.append(f.tell())
                 f.write((json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8"))
-                self._apply_auto(ev, off)
-            f.flush()
-            os.fsync(f.fileno())
+        changed = set()
+        for ev, off in zip(events, offsets):
+            self._apply_auto(ev, off)
+            changed.update(ev["uuids"] if ev["action"] == "withdraw" else [ev["uuid"]])
+        self._auto_stamp = _file_stamp(self.auto_path)
         self.auto_ver += 1
+        if self.clip_labels_dir is not None:
+            self._write_auto_clips(changed)
 
     def auto_record(self, uuid: str) -> dict | None:
         """이 클립의 오토라벨 본문(실행, 모델, 라벨, 근거). 없으면 None."""
@@ -994,26 +1101,24 @@ class Dataset:
 
     def import_auto(self, rows: list[dict], run: str, model: str, by: str,
                     dry: bool = False) -> dict:
-        """추론 결과 행들을 미검수 오토라벨로 넣는다. 사람 라벨이 있는 클립은 건너뛴다.
+        """추론 결과를 클립의 오토라벨로 저장한다.
 
-        같은 클립에 다른 실행의 미검수 오토라벨이 있으면 이번 것으로 바꾼다.
+        같은 클립에 다른 실행의 오토라벨이 있으면 이번 것으로 바꾼다.
         dry 면 세기만 한다(화면이 보내기 전에 확인을 받는다).
         """
         self.require_index()
-        res = {"rows": len(rows), "send": 0, "replace": 0, "same": 0, "labeled": 0,
+        res = {"rows": len(rows), "send": 0, "replace": 0, "same": 0, "with_human": 0,
                "missing": 0, "bad": 0, "notes": {}}
         ts = now_iso()
         events = []
-        with self.lock:
-            self._sync()
+        with self.label_write():
             for r in rows:
                 u = str(r.get("uuid") or "").strip()
                 if u not in self.pos:
                     res["missing"] += 1
                     continue
-                if u in self.labels:
-                    res["labeled"] += 1
-                    continue
+                if self.clip_labels_dir is not None:
+                    self._clip_dir(u)
                 if (str(r.get("parse_ok", "1")).strip() in ("0", "False", "false")
                         or _int_or_none(r.get("n_frames")) == 0):
                     res["bad"] += 1         # 답을 못 읽었거나 영상을 못 읽은 클립
@@ -1028,6 +1133,8 @@ class Dataset:
                     res["same"] += 1
                     continue
                 res["replace" if cur else "send"] += 1
+                if u in self.labels:
+                    res["with_human"] += 1
                 for nt in notes:
                     k = nt.split(":")[0] if "->" not in nt else "기준표 눈금으로 맞춤"
                     res["notes"][k] = res["notes"].get(k, 0) + 1
@@ -1041,7 +1148,7 @@ class Dataset:
 
     def withdraw_auto(self, run: str, by: str, dry: bool = False) -> dict:
         """그 실행이 보낸 미검수 오토라벨을 거둔다. 이미 검수한 클립은 그대로."""
-        with self.lock:
+        with self.label_write():
             uu = [u for u, a in self.auto.items() if a[0] == run and u not in self.labels]
             if uu and not dry:
                 self._write_auto([{"action": "withdraw", "ts": now_iso(), "by": by,
@@ -1052,7 +1159,11 @@ class Dataset:
         """실행 하나의 오토라벨 현황: 미검수, 검수(그대로 / 고침), 많이 고친 칸."""
         with self.lock:
             self._sync()
-            pending = sum(1 for u, a in self.auto.items() if a[0] == run and u not in self.labels)
+            stored = pending = 0
+            for u, a in self.auto.items():
+                if a[0] == run:
+                    stored += 1
+                    pending += u not in self.labels
             kept = fixed = 0
             fields: dict[str, int] = {}
             for evs in self.hist.values():
@@ -1068,7 +1179,7 @@ class Dataset:
                     else:
                         kept += 1
         top = sorted(fields.items(), key=lambda x: -x[1])[:8]
-        return {"pending": pending, "reviewed": kept + fixed, "kept": kept,
+        return {"stored": stored, "pending": pending, "reviewed": kept + fixed, "kept": kept,
                 "fixed": fixed, "top_fields": top}
 
     # --- 작업 중 표시 ---
@@ -1251,8 +1362,7 @@ class Dataset:
              "rev": a.get("rev", 0), "claimed_by": claims.get(u),
              "assignee": self.assignee(u), "ego": u in self.ego}
         if u in self.auto:
-            # 오토라벨을 보낸 실행. 사람이 검수해 라벨이 생긴 뒤에도 남긴다 - 목록이
-            # "오토라벨 + 라벨 완료"로 어디서 온 라벨인지 보여 준다(미검수는 labeled=False).
+            # 오토라벨을 보낸 실행. 휴먼 라벨도 있으면 목록에 두 상태를 함께 보여 준다.
             r["auto"] = self.auto[u][0]
         if lab is not None:
             r.update(created_by=a.get("created_by"), created_at=a.get("created_at"),
@@ -1400,8 +1510,7 @@ class Dataset:
         self.require_index()
         if uuid not in self.pos:
             raise KeyError(uuid)
-        with self.lock:
-            self._sync()
+        with self.label_write():
             prev = self.labels.get(uuid)
             rev = self.audit.get(uuid, {}).get("rev", 0)
             if base_rev is not None and int(base_rev) != rev:
@@ -1419,12 +1528,11 @@ class Dataset:
                                        "changes": Schema.diff(a["label"], new)}}
             ev = self._record(uuid, user, "create" if prev is None else "update", prev, new,
                               extra=extra)
-            self._write_labels()
+            self._write_labels([uuid])
             return {"saved": True, "rev": ev["rev"], "label": new, "event": ev}
 
     def delete(self, uuid: str, user: str, base_rev) -> dict:
-        with self.lock:
-            self._sync()
+        with self.label_write():
             prev = self.labels.get(uuid)
             if prev is None:
                 raise KeyError(uuid)
@@ -1434,16 +1542,14 @@ class Dataset:
                 raise Conflict({"rev": rev, "by": a.get("updated_by"),
                                 "at": a.get("updated_at")})
             ev = self._record(uuid, user, "delete", prev, None)
-            self._write_labels()
+            self._write_labels([uuid])
             return {"deleted": True, "rev": ev["rev"]}
 
     def info(self) -> dict:
         return {"id": self.id, "name": self.name, "nas_path": self.nas_path,
                 "kind": self.kind,
                 "local_path": str(self.local), "view": self.view, "fps": self.fps,
-                "labels_file": (str(self.labels_path.relative_to(ROOT))
-                                if self.labels_path.is_relative_to(ROOT)
-                                else str(self.labels_path)),
+                "label_location": str(self.clip_labels_dir or self.labels_path),
                 "index_state": self.index_state, "index_error": self.index_error,
                 "clips": len(self.order) if self.order is not None else None}
 
@@ -1456,12 +1562,20 @@ def load_config() -> dict:
 
 
 class LabelingService:
-    def __init__(self, shared_sources=(), store: Path = STORE, warm: bool = True):
+    def __init__(self, shared_sources=(), store: Path = STORE, warm: bool = True,
+                 include_local: bool = True):
         cfg = load_config()
         self.schema = Schema(ROOT / cfg.get("taxonomy", "scene_category_3.2.json"))
         self.auth = Auth(store)
         self.datasets: dict[str, Dataset] = {}
-        for d in cfg.get("datasets", []):
+        entries = cfg.get("datasets", [])
+        if len({d["id"] for d in entries}) != len(entries):
+            raise ValueError("같은 데이터셋 ID가 두 번 등록되었습니다")
+        directories = [dataset_label_dir(d, store).resolve() for d in entries]
+        if (len(set(directories)) != len(directories)
+                or any(d in other.parents for d in directories for other in directories)):
+            raise ValueError("둘 이상의 데이터셋이 같은 라벨 경로를 사용합니다")
+        for d in entries:
             ds = Dataset(d, cfg.get("mounts", {}), self.schema, store, shared_sources)
             self.datasets[ds.id] = ds
             if warm:
@@ -1469,7 +1583,7 @@ class LabelingService:
         # [로컬 라벨링]: pav_sample + 라벨 파일마다 데이터셋 하나. 라벨 파일을 새로
         # 만들면 서버를 다시 띄워야 목록에 나온다.
         local = ROOT / "pav_sample"
-        if (local / "camera").is_dir():
+        if include_local and (local / "camera").is_dir():
             for f in sorted(LOCAL_LABEL_DIR.glob("test_label_*.json")):
                 # 클래스를 점수 없이 이름 목록으로 적은 옛 양식(test_label_333.json)은
                 # 지금 양식(클래스별 1~4점)으로 저장하면 파일 양식이 바뀌므로 다루지 않는다.
@@ -1720,6 +1834,10 @@ def main():
     sub.add_parser("passwd").add_argument("user")
     sub.add_parser("userdel").add_argument("user")
     sub.add_parser("users")
+    sub.add_parser("migrate-clips", help="NAS 라벨 이력에서 서버의 클립별 JSON을 생성한다")
+    export = sub.add_parser("export-gt", help="현재 NAS 휴먼 라벨을 채점용 JSON으로 내보낸다")
+    export.add_argument("dataset")
+    export.add_argument("output", type=Path)
     i = sub.add_parser("import")
     i.add_argument("dataset")
     i.add_argument("file")
@@ -1727,6 +1845,21 @@ def main():
     i.add_argument("--overwrite", action="store_true",
                    help="이미 라벨된 클립도 덮어쓴다(기본은 건너뜀)")
     args = ap.parse_args()
+
+    if args.cmd in ("migrate-clips", "export-gt"):
+        svc = LabelingService(warm=False, include_local=False)
+        if args.cmd == "migrate-clips":
+            for ds in svc.datasets.values():
+                print(f"{ds.id}: 휴먼 {len(ds.labels)}개 · 오토 {len(ds.auto)}개 "
+                      f"(미검수 {ds.auto_pending()}개) → {ds.clip_labels_dir}")
+        else:
+            ds = svc.datasets.get(args.dataset) or sys.exit(f"없는 데이터셋: {args.dataset}")
+            if args.output.resolve() == ds.labels_path.resolve():
+                sys.exit("과거 실행이 참조하는 labels.json 대신 다른 출력 경로를 지정하세요")
+            doc = ds.labels_doc()
+            _atomic_write(args.output, json.dumps(doc, ensure_ascii=False, indent=2))
+            print(f"{ds.id}: 휴먼 {len(doc['clips'])}개 → {args.output}")
+        return
 
     auth = Auth(STORE)
     try:
@@ -1755,8 +1888,8 @@ def main():
             data = json.loads(Path(args.file).read_text(encoding="utf-8"))
             clips = data.get("clips", data)
             n = skip = miss = 0
-            with ds.lock:
-                ds._sync()
+            changed = []
+            with ds.label_write():
                 for u, lab in clips.items():
                     if u not in ds.pos:
                         miss += 1
@@ -1771,9 +1904,11 @@ def main():
                         continue
                     ds._record(u, args.user, "create" if prev is None else "update",
                                prev, new, extra={"import": Path(args.file).name})
+                    changed.append(u)
                     n += 1
-                ds._write_labels()
-            print(f"가져옴 {n}건, 건너뜀 {skip}건, 데이터셋에 없음 {miss}건 -> {ds.labels_path}")
+                ds._write_labels(changed)
+            print(f"가져옴 {n}건, 건너뜀 {skip}건, 데이터셋에 없음 {miss}건 -> "
+                  f"{ds.clip_labels_dir or ds.labels_path}")
             print("떠 있는 GUI 서버는 다음 폴링(수 초) 때 이력을 다시 읽어 반영합니다.")
     except ValueError as e:
         sys.exit(str(e))

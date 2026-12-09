@@ -18,7 +18,7 @@ const NL = {
   mode: 'nas',        // 고른 데이터셋 종류: nas | local
   asg: null, asgVer: -1, myTotal: 0, myLeft: 0,   // 분배 현황
   autoVer: -1,        // 오토라벨이 바뀌면 목록을 다시 받는다
-  sel: new Set(), selAnchor: null,   // 목록에서 고른 클립(우클릭 추론)
+  sel: new Set(), selAnchor: null,   // 목록에서 고른 클립
 };
 const LS_DS = 'edgegui.nl.ds', LS_LAST = 'edgegui.nl.last.';
 const LS_RUB = 'edgegui.nl.rubric', LS_RUBLANG = 'edgegui.nl.rubric.lang';
@@ -136,11 +136,14 @@ async function selectDataset(id) {
   applyKind(kindOf(id));
   // 추론도 이 데이터셋으로 한다 - 숨긴 추론 데이터 칸(index.html #n-data)을 맞춘다.
   const nd = $('#n-data'), dv = inferData();
-  if (nd && nd.value !== dv) { nd.value = dv; nd.dispatchEvent(new Event('change')); }
+  if (nd.value !== dv) {
+    nd.value = dv;
+    if (autoTab()) nd.dispatchEvent(new Event('change'));
+  }
   const d = NL.datasets.find(x => x.id === id) || {};
   $('#nl-path').innerHTML = (d.kind === 'local' ? `로컬: ${esc(d.local_path)}`
     : `NAS: ${esc(d.nas_path)}<br>서버: ${esc(d.local_path)}`)
-    + `<br>라벨 파일: ${esc(d.labels_file)}`;
+    + `<br>라벨 저장 위치: ${esc(d.label_location || d.labels_file)}`;
   renderEmptyClip();
   NL.asgVer = -1;
   await loadAssign();
@@ -233,7 +236,7 @@ function renderCounts(c) {
     <div><b>${n(c.mine)}</b><span>내가 라벨한</span></div>
     ${c.ego ? `<div title="egomotion 라벨이 있는 클립 / 그중 라벨 완료"><b style="color:var(--ok)">${n(c.ego_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.ego)}</span></b><span>egomotion 있음 라벨</span></div>` : ''}
-    ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것. GT(labels.json)에는 들어가지 않습니다."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨 미검수</span></div>` : ''}
+    ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨 미검수</span></div>` : ''}
     ${c.assigned ? `<div title="나에게 할당된 청크의 클립"><b style="color:var(--accent)">${n(c.assigned_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.assigned)}</span></b><span>내 할당 완료</span></div>` : ''}`;
   NL.myTotal = c.assigned || 0;
@@ -251,8 +254,8 @@ function fmtTs(ts, full) {
   return full ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
 }
 function badge(r) {
-  // 오토라벨에서 온 클립은 "오토라벨" 뒤에 상태를 붙인다(검수 후: 오토라벨 라벨 완료).
-  let s = r.auto ? `<span class="st au" title="${r.labeled ? '오토라벨을 사람이 검수해 저장한 클립'
+  // 오토라벨 저장과 휴먼 라벨 완료는 각각 표시한다.
+  let s = r.auto ? `<span class="st au" title="${r.labeled ? '저장된 오토라벨'
     : '미검수 오토라벨'} · ${esc(r.auto)}">오토라벨</span>` : '';
   if (r.labeled) s += (s ? ' ' : '') + '<span class="st ok">라벨 완료</span>';
   else if (!r.auto) s = '<span class="st">미라벨</span>';
@@ -283,10 +286,9 @@ function renderRows() {
   $('#nl-pageinfo').textContent = `${a.toLocaleString()}–${b.toLocaleString()} / ${NL.total.toLocaleString()}`;
 }
 
-/* ---------- 여러 클립 고르기 · 우클릭 추론 ----------
+/* ---------- 여러 클립 고르기 ----------
    드래그: 누른 행부터 놓은 행까지 · Ctrl+클릭: 하나씩 넣고 빼기 · Shift+클릭: 마지막으로
-   고른 행부터 범위. 그냥 누르면 그 클립 하나를 고르고 연다(예전 동작). 우클릭하면 고른
-   클립을 [추론] 패널의 지금 설정으로 추론하는 메뉴가 뜬다(고르지 않은 행이면 그 행 하나). */
+   고른 행부터 범위. 그냥 누르면 그 클립 하나를 고르고 연다. */
 let selDrag = null;
 const rowPos = u => NL.rows.findIndex(r => r.uuid === u);
 const selList = () => NL.rows.filter(r => NL.sel.has(r.uuid)).map(r => r.uuid);
@@ -346,12 +348,12 @@ function inferData() {
 function hideCtx() { const m = $('#nl-ctx'); if (m) m.remove(); }
 function showCtx(x, y) {
   hideCtx();
-  const us = selList(), A = window.EDGE_ACCESS;
-  const can = !(A && !A.full) && typeof window.nlInferClips === 'function';
+  const us = selList();
+  const canInfer = autoTab() && window.EDGE_ACCESS?.full && typeof window.nlInferClips === 'function';
   const m = document.createElement('div');
   m.className = 'ctxmenu'; m.id = 'nl-ctx';
   m.innerHTML = `<div class="muted">클립 ${us.length.toLocaleString()}개 선택</div>
-    <button type="button" data-a="infer" ${can ? '' : 'disabled title="추론은 관리자 화면에서만 할 수 있습니다"'}>선택한 클립 추론 (지금 설정)</button>
+    ${canInfer ? '<button type="button" data-a="infer">선택한 클립 추론 (지금 설정)</button>' : ''}
     <button type="button" data-a="copy">uuid 복사</button>
     <button type="button" data-a="clear">선택 해제</button>`;
   document.body.appendChild(m);
@@ -362,7 +364,7 @@ function showCtx(x, y) {
     const b = ev.target.closest('button');
     if (!b || b.disabled) return;
     hideCtx();
-    if (b.dataset.a === 'infer') window.nlInferClips(us, inferData());
+    if (b.dataset.a === 'infer') await window.nlInferClips(us, inferData());
     else if (b.dataset.a === 'clear') { NL.sel = new Set(); paintSel(); }
     else if (b.dataset.a === 'copy') {
       const txt = us.join('\n');

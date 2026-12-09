@@ -398,8 +398,6 @@ body.gated > header, body.gated > main{display:none}
 .nl-me{margin-left:auto;display:flex;gap:6px;align-items:center}
 #n-panel .nl-top{margin:10px 0 0}
 #n-panel .nl-top + .fold-b{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
-.labeler #n-panel .fold-h{display:none}
-.labeler #n-panel .nl-top{margin:0}
 .nl-grid{display:grid;grid-template-columns:var(--nl-w-list,minmax(300px,380px)) minmax(0,1fr) var(--nl-w-form,minmax(340px,420px));
   gap:12px;align-items:start}
 .nl-grid>*{min-width:0}
@@ -582,8 +580,6 @@ button.primary kbd{color:#000}
 @media (max-width:900px){.hp{grid-template-columns:1fr}.hp-toc{position:static}}
 /* 라벨러 화면: 관리자 탭 설명은 숨긴다 */
 .labeler #tab-help [data-full]{display:none}
-/* [오토 레이블]은 관리자 화면에만 있다(서버도 작업 API 를 막는다). */
-.labeler .nl-infer{display:none}
 /* 접을 수 있는 패널: 머리줄의 [접기]를 누르면 머리줄만 남는다. */
 .fold-h{display:flex;align-items:center;gap:10px}
 .fold-h h2{margin:0}
@@ -715,7 +711,7 @@ button.primary kbd{color:#000}
 <section id="tab-prompt" class="hide">
   <div class="panel">
     <div class="row pp-top">
-      <label>프롬프트 불러오기<select id="pp-preset" style="max-width:340px"></select></label>
+      <label>프롬프트 파일<select id="pp-preset" style="max-width:340px"></select></label>
       <label>클래스 정의 파일<select id="pp-scene"></select></label>
       <label title="도입부의 {camera} - 프롬프트가 모델에게 말하는 카메라 이름">카메라<select id="pp-camera"></select></label>
       <label title="도입부의 {fps} - 초당 몇 장을 뽑아 넣는가">fps<input type="number" id="pp-fps" min="0.5" max="30" step="0.5" style="width:72px"></label>
@@ -774,7 +770,7 @@ button.primary kbd{color:#000}
           <b>[수정 및 저장]</b>은 지금 불러온 프롬프트 파일(<span class="mono">prompt_presets/&lt;이름&gt;.json</span>)에 덮어씁니다.
           기본 프롬프트를 불러온 상태에서는 <b>[새 파일로 저장]</b>만 쓸 수 있습니다. 저장할 수정이 있으면 버튼이 파란색이 됩니다.
           어느 쪽이든 원본(<span class="mono">prompts.py</span>, <span class="mono">constrained_tier.py</span>,
-          클래스 정의 파일)은 바뀌지 않습니다. 저장한 프롬프트는 [프롬프트 불러오기]로 다시 엽니다.</p>
+          클래스 정의 파일)은 바뀌지 않습니다. 저장한 프롬프트는 [프롬프트 파일]로 다시 엽니다.</p>
       </div>
     </aside>
   </div>
@@ -828,29 +824,25 @@ button.primary kbd{color:#000}
 
 <!-- ============ 오토 레이블 ============ -->
 <!-- 추론 패널: 관리자 화면에만 있다(라벨러는 이 탭이 없다). 접은 상태는 이 브라우저에 기억한다. -->
-<!-- [오토 레이블]과 [휴먼 레이블]은 같은 화면(#lbl-ui: 추론 · 라벨링)을 쓴다.
-     열린 탭으로 showTab 이 #lbl-ui 를 옮긴다. 라벨링 동작은 /static/nas_label.js. -->
+<!-- 데이터셋 정보와 라벨링 화면은 열린 레이블 탭으로 옮긴다. -->
 <section id="tab-alabel">
-<div id="lbl-ui">
-  <!-- 데이터셋 · 추론. 머리의 데이터셋(#nl-ds)을 아래 라벨링 목록과 추론이 같이 쓴다(데이터셋은
-       여기서만 고른다). 접어도 데이터셋 줄은 남는다. 라벨러 화면에는 데이터셋 줄만 보인다. -->
   <div class="panel" id="n-panel" data-fold="infer">
     <div class="fold-h"><h2>데이터셋 · 추론</h2>
       <span class="muted fold-sum" id="n-foldsum"></span><button type="button" class="fold-btn" title="추론 칸 접기 / 펼치기 (데이터셋 줄은 남습니다)"></button></div>
-    <div class="nl-top">
-      <label title="라벨링 목록과 추론이 함께 쓰는 데이터셋입니다. NAS 원본과 로컬 샘플(test_label_*.json)이 있습니다.">데이터셋<select id="nl-ds"></select></label>
+    <div class="nl-top" id="nl-dataset">
+      <label title="NAS 원본 또는 로컬 샘플 데이터셋을 선택합니다.">데이터셋<select id="nl-ds"></select></label>
       <div class="nl-path mono" id="nl-path"></div>
       <div class="nl-counts" id="nl-counts"></div>
       <div class="nl-me"><span id="nl-me" class="muted"></span>
         <button id="nl-assignbtn">클립 분배</button>
       </div>
     </div>
-    <div class="fold-b nl-infer">
+    <div class="fold-b">
     <p class="muted" style="margin:0 0 10px">
       위에서 고른 데이터셋의 범위를 VLM 으로 추론해 오토 레이블을 만듭니다. NAS 청크 zip 은 압축 해제 없이 직접 읽습니다.
       범위를 좁히면 끝나고 그 클립의 사람 라벨로 채점하고, 분포는 [추론 결과] 탭에서 봅니다.
-      끝나면 결과가 [휴먼 레이블]에 미검수 오토라벨로 바로 들어갑니다(사람 라벨이 있는 클립은 건너뜀).
-      클립 하나만 보려면 범위를 uuid 지정으로 두거나, 아래 클립 목록에서 골라 우클릭합니다.</p>
+      결과는 휴먼 라벨 유무와 관계없이 오토라벨로 저장됩니다.
+      특정 클립만 추론하려면 uuid를 입력하거나 아래 목록에서 선택한 뒤 우클릭하세요.</p>
     <div class="row">
       <!-- 추론 데이터 값(nas / local / 데이터셋 id). 화면에서는 고르지 않고 위 데이터셋을 따른다. -->
       <label class="hide">
@@ -875,7 +867,7 @@ button.primary kbd{color:#000}
       <label>모델<select id="n-model" style="min-width:280px"></select></label>
       <label>클래스 정의 파일<select id="n-scene"></select></label>
       <label title="[프롬프트] 탭에서 저장한 프롬프트 파일로 추론합니다. egomotion, 날씨 4축, 날씨만 추론, 비/눈/안개 태그, Unknown 클래스, 위험 구간, 시간순 서술은 이 파일에 저장된 설정을 그대로 씁니다. 처음에는 가장 최근에 저장한 파일이 골라져 있습니다.">
-        프롬프트 불러오기<select id="n-preset" style="min-width:220px"></select></label>
+        프롬프트 파일<select id="n-preset" style="min-width:220px"></select></label>
       <span id="n-presetinfo" class="muted" style="align-self:flex-end;padding-bottom:6px"></span>
     </div>
     <div class="row" style="margin-top:10px">
@@ -902,6 +894,7 @@ button.primary kbd{color:#000}
     <div id="n-jobs" class="muted">아직 없습니다.</div>
     </div>
   </div>
+<div id="lbl-ui">
   <div id="nl-login" class="panel nl-login hide">
     <h2>라벨링 로그인</h2>
     <p class="muted" style="margin:0">라벨을 저장·수정하면 계정과 시각이 이력에 남습니다.
@@ -982,8 +975,7 @@ button.primary kbd{color:#000}
     <p class="muted" style="margin:0 0 10px">
       추론 실행의 집계입니다. 정답 라벨이 없으므로 P/R/F1 대신 모델이 내놓은 분포를 봅니다.
       수치는 <span class="mono">clip_results*.csv</span> 에서 직접 계산합니다.
-      오토 레이블 추론은 끝나면 [휴먼 레이블]로 자동으로 보내지므로, 아래 [오토라벨로 보내기]는
-      예전 실행이나 자동 전송이 안 된 실행에만 씁니다.</p>
+      오토 레이블 추론은 끝나면 결과를 자동 저장합니다. [오토라벨로 보내기]로 예전 실행의 모델 답도 등록할 수 있습니다.</p>
     <div class="row">
       <label>실행<select id="ag-run" style="min-width:340px"></select></label>
       <button class="primary" id="ag-load">불러오기</button>
@@ -995,8 +987,9 @@ button.primary kbd{color:#000}
 </section>
 
 <!-- ============ 휴먼 레이블 ============ -->
-<!-- 지금은 [오토 레이블]과 같은 화면 - 이 탭을 열면 #lbl-ui 가 이리로 온다. -->
-<section id="tab-hlabel" class="hide"></section>
+<section id="tab-hlabel" class="hide">
+  <div class="panel" id="nl-human-dataset"></div>
+</section>
 
 <!-- ============ 도움말 ============ -->
 <!-- 각 탭과 옵션의 짧은 설명. 탭이나 옵션을 바꾸면 여기도 함께 고친다.
@@ -1090,7 +1083,7 @@ button.primary kbd{color:#000}
     <header><h2>프롬프트</h2><button class="hp-go" data-go="prompt">탭 열기</button></header>
     <p class="hp-lead">모델에 실제로 들어가는 프롬프트 전문을 보며 문장을 고치고, 고친 프롬프트를 독립된 파일로 저장합니다.</p>
     <table class="hp-tbl">
-      <tr><td>프롬프트 불러오기</td><td>저장해 둔 프롬프트 파일(<span class="mono">prompt_presets/*.json</span>)을 엽니다. <b>기본 프롬프트</b>는 원본(prompts.py 등) 그대로입니다.</td></tr>
+      <tr><td>프롬프트 파일</td><td>저장해 둔 프롬프트 파일(<span class="mono">prompt_presets/*.json</span>)을 엽니다. <b>기본 프롬프트</b>는 원본(prompts.py 등) 그대로입니다.</td></tr>
       <tr><td>카메라 · fps · 영상 길이 · 입력</td><td>도입부에 들어가는 값입니다. 바꾸면 전문의 연두색 값이 바로 바뀝니다.</td></tr>
       <tr><td>[본문] [재확인]</td><td><b>본문</b>: 클립마다 처음 묻는 질문(1차) · <b>재확인</b>: 1차에서 아무 클래스도 찾지 못했지만 장면 설명에 특정 클래스를 떠올리게 하는 단어(예: cyclist)가 나온 클립에, 그 클래스가 정말 있는지 하나만 따로 다시 묻는 질문(2차 확인). 재확인 목록에서 클래스를 고릅니다.</td></tr>
       <tr><td>프롬프트 목록</td><td>본문 프롬프트를 <b>머리말 → ① Scene Description ~ ⑦ Weather → 답 형식(JSON)</b> 구역으로 나눠 보여 줍니다. 구역 머리의 체크박스(시간순 서술, 시간 구간, 날씨 4축)와 구역 안의 옵션(Unknown 클래스, egomotion, 비/눈/안개 태그)이 그 문장들을 켜고 끕니다. 점수 단계(5단계와 기준표)는 항상 들어갑니다. 단계 번호는 지금 설정의 실제 번호라, 앞 단계를 끄면 당겨집니다. 지금 설정의 프롬프트에 들어가지 않는 문장은 회색입니다. 문장 끝의 <b>색 번호</b>는 다른 자리(머리말·답 형식)에 있지만 그 단계에서 쓰이는 문장을 뜻합니다. 구역 머리를 누르면 전문의 그 자리로 갑니다. 옵션 뜻은 <a href="#hp-common">추론 옵션</a> 참고.</td></tr>
@@ -1102,7 +1095,7 @@ button.primary kbd{color:#000}
       <tr><td>새 파일로 저장</td><td>새 이름(직접 입력)의 프롬프트 파일로 저장하고 그 파일을 불러옵니다. 불러온 파일과 원본은 그대로 남습니다.</td></tr>
       <tr><td>버튼 색</td><td>저장할 수정(문장 편집, 설정 변경)이 있으면 두 버튼이 파란색, 저장하면 다시 차콜색이 됩니다. 어느 쪽이든 옵션 조합마다 프롬프트를 만들어 보는 검사를 통과해야 저장되고, 원본 파일은 바뀌지 않습니다.</td></tr>
     </table>
-    <p class="hp-note">저장한 프롬프트 파일은 [오토 레이블]의 <b>프롬프트 불러오기</b>에서 골라 추론합니다. 본문과 재확인이 한 파일에 함께 저장되고, 재확인 체크를 끈 파일로 추론하면 재확인 단계를 건너뜁니다.</p>
+    <p class="hp-note">저장한 프롬프트 파일은 [오토 레이블]의 <b>프롬프트 파일</b>에서 골라 추론합니다. 본문과 재확인이 한 파일에 함께 저장되고, 재확인 체크를 끈 파일로 추론하면 재확인 단계를 건너뜁니다.</p>
   </div>
 
   <!-- 공통 추론 옵션 -->
@@ -1137,7 +1130,7 @@ button.primary kbd{color:#000}
       저장할 때마다 계정과 시각이 이력에 남고, 여러 명이 동시에 작업해도 남이 보고 있는 클립은 <b>✎ 이름</b>으로 표시됩니다.</p>
     <h3>목록 (왼쪽)</h3>
     <table class="hp-tbl">
-      <tr><td>데이터셋</td><td>[데이터셋 · 추론] 패널 맨 위에서 고릅니다. 로컬 샘플은 청크가 없어 클립 분배를 쓰지 않습니다.</td></tr>
+      <tr><td>데이터셋</td><td>[휴먼 레이블] 맨 위에서 고릅니다. 로컬 샘플은 청크가 없어 클립 분배를 쓰지 않습니다.</td></tr>
       <tr><td># · uuid</td><td># 은 청크 순 클립 번호로, [오토 레이블]의 <b>범위 지정</b>이 이 번호를 씁니다. uuid 칸은 머리줄 오른쪽 끝을 끌어 넓히면 줄였던 uuid 가 더 보입니다(두 번 누르면 전체 / 기본 폭).</td></tr>
       <tr><td>상태</td><td>미라벨 / 전체 / 라벨 완료 / 내가 라벨한 / 작업 중(남이 열어 둔) / 오토라벨(미검수).</td></tr>
       <tr><td>할당 · 라벨러</td><td>나에게 할당된 클립, 미할당 클립, 특정 라벨러가 단 클립만 보기.</td></tr>
@@ -1171,7 +1164,7 @@ button.primary kbd{color:#000}
     <header><h2>오토 레이블: 추론</h2><span class="hp-where">레이블링 · 오토 레이블</span>
       <button class="hp-go" data-go="alabel">탭 열기</button></header>
     <p class="hp-lead">[오토 레이블] 맨 위 패널입니다. 고른 데이터와 범위를 VLM 으로 추론합니다. NAS 원본은 압축을 풀지 않고 직접 읽습니다.
-      끝나면 결과가 [휴먼 레이블]에 미검수 오토라벨로 바로 들어가고, 분포는 [추론 결과] 탭에서 봅니다.
+      끝나면 결과를 오토라벨로 저장합니다. 휴먼 라벨이 없는 클립은 [휴먼 레이블]에서 검수할 수 있고, 모델 예측 분포는 [추론 결과]에서 봅니다.
       머리줄의 <b>[접기]</b>로 패널을 줄여 둘 수 있고(돌고 있는 작업 수만 남습니다), 접은 상태는 기억됩니다.</p>
     <table class="hp-tbl">
       <tr><td>데이터셋</td><td>패널 맨 위에서 고릅니다. 아래 라벨링 목록과 추론이 같은 데이터셋을 씁니다(NAS 원본 데이터셋, 또는 이 서버의 로컬 샘플). 옆에 라벨링 현황(전체 · 미라벨 · 라벨 완료 …)과 클립 분배 버튼이 있고, 추론 칸을 접어도 이 줄은 남습니다.</td></tr>
@@ -1180,7 +1173,7 @@ button.primary kbd{color:#000}
         <code>1</code> = 1번 클립만, <code>1-10</code> = 1~10번, <code>1-10, 15-20</code> = 1~10번과 15~20번.<br>
         <b>uuid 지정</b>: 적은 uuid 의 클립만. 클립 하나만 볼 때도 이것을 씁니다. 여러 개면 쉼표나 줄바꿈으로 나눕니다.<br>
         전체가 아니면 끝나고 그 클립 중 라벨이 있는 것으로 채점합니다.</td></tr>
-      <tr><td>프롬프트 불러오기</td><td>[프롬프트] 탭에서 저장한 파일로 추론합니다. 처음에는 가장 최근에 저장한 파일이 골라져 있습니다.
+      <tr><td>프롬프트 파일</td><td>[프롬프트] 탭에서 저장한 파일로 추론합니다. 처음에는 가장 최근에 저장한 파일이 골라져 있습니다.
         egomotion · 날씨 4축 · 날씨만 추론 · 비/눈/안개 태그 · Unknown 클래스 · 위험 구간 · 시간순 서술은 따로 고르지 않고 이 파일에 저장된 설정을 그대로 씁니다.
         실행 폴더에 <code>prompt_preset.json</code> 사본이 남습니다.</td></tr>
       <tr><td>재확인</td><td>프롬프트 파일에서 재확인이 켜져 있으면(기본) 8B 추론은 1차 뒤에 재확인을 하고 그 결과를 반영합니다.
@@ -1200,7 +1193,7 @@ button.primary kbd{color:#000}
       [오토 레이블] 작업 목록에서 끝난 작업의 <b>[결과 보기]</b>를 누르면 그 실행이 바로 열립니다.</p>
     <table class="hp-tbl">
       <tr><td>실행</td><td>볼 실행을 고르고 [불러오기]. 탭을 열 때마다 목록을 새로 읽으므로 방금 끝난 실행도 나옵니다.</td></tr>
-      <tr><td>오토라벨로 보내기</td><td>사람 라벨이 없는 클립에 이 실행의 모델 답을 <b>미검수 오토라벨</b>로 넣습니다. [휴먼 레이블]에서 검수해야 정답이 됩니다.
+      <tr><td>오토라벨로 보내기</td><td>이 실행의 모델 답을 오토라벨로 저장합니다. 휴먼 라벨이 없는 클립은 [휴먼 레이블]에서 검수해 정답을 저장할 수 있습니다.
         지금은 추론이 끝나면 자동으로 보내지므로, 예전 실행이나 자동 전송이 안 된 실행에만 씁니다.</td></tr>
       <tr><td>미검수 N개 거두기</td><td>이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 회수합니다. 검수한 라벨은 그대로입니다.</td></tr>
     </table>
@@ -1289,7 +1282,7 @@ const TAB_ALIAS = { nas: 'alabel', nlabel: 'alabel', run: 'alabel', single: 'ala
                     eval: 'alabel', search: 'nsearch', label: 'hlabel' };
 const isLabeler = () => document.body.classList.contains('labeler');
 const LABEL_TABS = ['alabel', 'hlabel'];
-const labelTabShown = () => LABEL_TABS.some(t => !$('#tab-' + t).classList.contains('hide'));
+const autoTabShown = () => !$('#tab-alabel').classList.contains('hide') && !isLabeler();
 function showTab(name, opt) {
   name = TAB_ALIAS[name] || name;
   const btn = $$('nav button').find(b => b.dataset.tab === name);
@@ -1304,14 +1297,18 @@ function showTab(name, opt) {
   if (group) { try { localStorage.setItem(GROUP_KEY + group, name); } catch (e) {} }
   $$('main > section').forEach(s =>
     s.classList.toggle('hide', s.id !== 'tab-' + name));
-  // [오토 레이블] / [휴먼 레이블]은 같은 화면을 쓴다 - 열린 탭으로 옮긴다.
-  const lbl = LABEL_TABS.includes(name);
-  if (lbl) $('#tab-' + name).append($('#lbl-ui'));
-  // 추론 칸은 관리자 화면에만 있다 - 라벨러는 작업 API 를 못 쓴다.
-  const infer = lbl && !isLabeler();
-  if (infer) refreshJobs();
-  if (infer && typeof refreshGpus === 'function') refreshGpus();
-  if (infer && typeof refreshNasScope === 'function') { refreshNasScope(); refreshPresets(); }
+  if (LABEL_TABS.includes(name)) {
+    $('#tab-' + name).append($('#lbl-ui'));
+    const dataset = $('#nl-dataset');
+    if (name === 'alabel') $('#n-panel .fold-h').after(dataset);
+    else $('#nl-human-dataset').append(dataset);
+  }
+  if (autoTabShown()) {
+    refreshJobs();
+    refreshGpus();
+    refreshNasScope();
+    refreshPresets();
+  }
   // [프롬프트]는 처음 열 때 읽는다(새로고침 뒤 탭 복원으로 열려도).
   if (name === 'agg' || name === 'nsearch') refreshRunLists();
   if (name === 'prompt' && !PR.loaded) prLoad();
@@ -1450,9 +1447,9 @@ async function boot() {
   opts($('#n-model'), BOOT.models.map(m => [m.id, m.label]));
   $('#hdr').textContent = `${BOOT.runs.length}개 실행 · 라벨 ${BOOT.labels.length}종`;
   await loadTax();
-  await refreshGpus();
+  if (autoTabShown()) await refreshGpus();
   onNasModelChange();
-  refreshJobs();
+  if (autoTabShown()) refreshJobs();
 }
 async function loadTax(scene) {
   const j = await api('/api/taxonomy?scene=' + encodeURIComponent(scene || BOOT.default_scene));
@@ -1718,7 +1715,7 @@ $('#c-saveas').onclick = cSaveAsDialog;
 
    고친 문장은 저장 전까지 브라우저(PR.edit)에만 있다. 조립할 때마다 서버에 같이
    보내 원본 대신 쓰게 하므로 가운데 전문이 곧 "지금 고친 진짜 프롬프트"다. 저장하면
-   설정 + 모든 문장이 prompt_presets/<이름>.json 이 되고, [프롬프트 불러오기]로 다시 연다.
+   설정 + 모든 문장이 prompt_presets/<이름>.json 이 되고, [프롬프트 파일]로 다시 연다.
    문장의 기준값(PR.base / PR.baseScene)은 불러온 파일의 문장이고, 기본 프롬프트를
    고르면 원본(prompts.py 등) 그대로다. */
 const PR = {
@@ -2879,7 +2876,7 @@ async function refreshNasScope() {
   if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = 'all';
   // 클립 목록(인덱스)을 서버가 만드는 중이면 번호 범위를 아직 검사할 수 없다 - 잠시 뒤 다시 묻는다.
   if (s.supported && s.clips == null && s.index_state === 'building')
-    setTimeout(() => { if (labelTabShown()) refreshNasScope(); }, 5000);
+    setTimeout(() => { if (autoTabShown()) refreshNasScope(); }, 5000);
   syncScopeInputs();
   $('#n-scopewrap').title = s.supported
     ? `[라벨링] ${s.name} 의 라벨 기준. 라벨링 완료: 라벨을 저장한 클립. Special만: 그중 classes 가 하나라도 있는 클립. 범위 지정: [휴먼 레이블] 목록의 클립 번호(#). uuid 지정: 적은 uuid 의 클립만. 목록은 실행을 누른 순간의 라벨로 정해지고, 끝나면 그중 라벨이 있는 클립으로 채점한다.`
@@ -2895,11 +2892,10 @@ $('#n-scope').addEventListener('change', syncScopeInputs);
   $(s).addEventListener('input', previewNasCmd); $(s).addEventListener('change', previewNasCmd);
 });
 $('#n-model').addEventListener('change', onNasModelChange);
-/* 작업 요청 본문. [실행] 버튼과 클립 목록의 우클릭 추론(nlInferClips)이 같이 쓴다. */
 function nasJobBody(scope) {
   return {
     mode: 'nas', ...scope,
-    // 끝나면 서버가 결과를 이 데이터셋의 미검수 오토라벨로 보낸다(gui_server.autolabel_after).
+    // 끝나면 서버가 결과를 해당 데이터셋의 오토라벨로 저장한다.
     autolabel: true,
     prompt_preset: $('#n-preset').value,
     // egomotion / 날씨 / 태그 / Unknown / 위험 구간 / 시간순 서술은 서버가 이 프롬프트
@@ -2925,6 +2921,7 @@ async function postNasJob(body) {
     return true;
   } catch (e) { toast(e.message, 5000); return false; }
 }
+const autoSaveNotice = '\n\n결과는 휴먼 라벨 유무와 관계없이 오토라벨로 저장됩니다.';
 $('#n-go').onclick = async () => {
   const sc = $('#n-scope').value;
   const k = scopeCount();
@@ -2936,7 +2933,7 @@ $('#n-go').onclick = async () => {
   if (!$('#n-preset').value) return toast('추론할 프롬프트가 없습니다 - [프롬프트] 탭에서 먼저 저장하세요');
   if (!confirm((sc !== 'all'
                  ? `${SCOPE_NAME[sc]} 클립${k != null ? ' ' + k.toLocaleString() + '개' : ''}를 추론할까요?`
-                 : `전체 데이터셋(${nasClipsText()})을 추론할까요? 매우 오래 걸립니다.`) + '\n\n끝나면 결과를 [휴먼 레이블]에 미검수 오토라벨로 바로 보냅니다(사람 라벨이 있는 클립은 건너뜀).')) return;
+                 : `전체 데이터셋(${nasClipsText()})을 추론할까요? 매우 오래 걸립니다.`) + autoSaveNotice)) return;
   await postNasJob(nasJobBody({
     scope: sc,
     scope_range: sc === 'range' ? $('#n-range').value : null,
@@ -2944,21 +2941,18 @@ $('#n-go').onclick = async () => {
     data: $('#n-data').value,
   }));
 };
-/* 클립 목록에서 고른 클립을 위 [추론] 패널의 지금 설정으로 추론한다(nas_label.js 의 우클릭 메뉴).
-   data 는 목록의 데이터셋에 맞는 추론 데이터 값이다 - 위 [데이터] 칸 대신 쓴다. */
 window.nlInferClips = async (uuids, data) => {
-  if (isLabeler()) return toast('추론은 관리자 화면에서만 할 수 있습니다');
-  if (!uuids.length) return;
-  if (!$('#n-preset').value) return toast('추론할 프롬프트가 없습니다 - [프롬프트] 탭에서 먼저 저장하세요');
+  if (!autoTabShown() || !uuids.length) return;
+  if (!$('#n-preset').value) return toast('추론할 프롬프트가 없습니다. [프롬프트] 탭에서 먼저 저장하세요');
   const opt = [...$('#n-data').options].find(o => o.value === data);
   if (!opt || opt.disabled) return toast(`이 데이터셋(${data})은 이 서버에서 추론할 수 없습니다`, 5000);
-  const model = ($('#n-model').selectedOptions[0] || {}).textContent || $('#n-model').value;
+  const model = $('#n-model').selectedOptions[0]?.textContent || $('#n-model').value;
   if (!confirm(`고른 클립 ${uuids.length.toLocaleString()}개를 지금 설정으로 추론할까요?\n\n`
     + `데이터: ${opt.textContent}\n모델: ${model}\n프롬프트: ${$('#n-preset').value}\n`
-    + `GPU: ${$('#n-gpus').value || '(없음)'}` + '\n\n끝나면 결과를 [휴먼 레이블]에 미검수 오토라벨로 바로 보냅니다(사람 라벨이 있는 클립은 건너뜀).')) return;
-  await postNasJob(nasJobBody({ scope: 'uuids', scope_range: null, scope_uuids: uuids.join('\n'), data }));
+    + `GPU: ${$('#n-gpus').value || '(없음)'}` + autoSaveNotice)) return;
+  await postNasJob(nasJobBody({ scope: 'uuids', scope_uuids: uuids.join('\n'), data }));
 };
-/* 프롬프트 불러오기. [프롬프트] 탭에서 저장한 파일로만 추론한다 - 처음에는 가장 최근에
+/* 프롬프트 파일. [프롬프트] 탭에서 저장한 파일로만 추론한다 - 처음에는 가장 최근에
    저장한 파일이 골라져 있다. egomotion / 날씨 / 태그 / Unknown / 위험 구간 / 시간순 서술은
    파일에 저장된 설정을 그대로 쓴다(서버 preset_run_options 와 같은 규칙). 카메라 / fps /
    영상 길이는 미리보기용 설정이라 추론에 쓰지 않는다(데이터가 정한다). */
@@ -3320,7 +3314,7 @@ function renderAgg(a) {
     diffTop + diffAxes;
 }
 
-/* 오토라벨: 이 실행의 모델 답을 [휴먼 레이블]의 미검수 오토라벨로 보내거나 거둔다.
+/* 오토라벨: 이 실행의 모델 답을 저장하거나 검수 대기 중인 오토라벨을 거둔다.
    보내기 전에 서버가 센 수(dry)를 보여 주고 확인을 받는다. */
 async function agAuto(name) {
   const el = $('#ag-auto');
@@ -3332,10 +3326,10 @@ async function agAuto(name) {
   if (!a.supported) { el.innerHTML = `<span class="muted">오토라벨: ${esc(a.reason)}</span>`; return; }
   const s = a.summary, n = x => Number(x || 0).toLocaleString();
   el.innerHTML = `<b>오토라벨</b>
-    <span class="muted">→ [휴먼 레이블] ${esc(a.dataset_name)} · 미검수 ${n(s.pending)} · 검수 ${n(s.reviewed)}
+    <span class="muted">${esc(a.dataset_name)} · 오토라벨 저장 ${n(s.stored)} · 미검수 ${n(s.pending)} · 검수 ${n(s.reviewed)}
       (그대로 승인 ${n(s.kept)} / 고침 ${n(s.fixed)})${s.top_fields.length ? ' · 많이 고친 칸: '
       + s.top_fields.map(([f, k]) => `${esc(f)} ${k}`).join(', ') : ''}</span>
-    <button id="ag-autosend" title="사람 라벨이 없는 클립마다 이 실행의 모델 답을 라벨 양식으로 바꿔 미검수 오토라벨로 넣습니다. GT(labels.json)에는 들어가지 않고, [휴먼 레이블]에서 사람이 저장해야 라벨이 됩니다.">오토라벨로 보내기</button>
+    <button id="ag-autosend" title="이 실행의 모델 답을 오토라벨로 저장합니다. 기존 휴먼 라벨은 유지됩니다.">오토라벨로 보내기</button>
     ${s.pending ? `<button id="ag-autowd" class="danger" title="이 실행이 보낸 오토라벨 중 아직 검수하지 않은 것을 거둡니다. 검수한 라벨은 그대로입니다.">미검수 ${n(s.pending)}개 거두기</button>` : ''}`;
   const post = (action, dry) => api('/api/autolabel', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, action, dry }) });
@@ -3343,12 +3337,13 @@ async function agAuto(name) {
     try {
       const d = await post('send', true);
       const notes = Object.entries(d.notes || {}).map(([k, v]) => `  · ${k}: ${n(v)}`).join('\n');
-      if (!d.send && !d.replace) return toast(`보낼 클립이 없습니다 (이미 보냄 ${n(d.same)}, 사람 라벨 있음 ${n(d.labeled)})`, 5000);
-      if (!confirm(`[휴먼 레이블] ${a.dataset_name} 에 미검수 오토라벨을 넣습니다.\n\n`
-        + `  새로 넣음: ${n(d.send)}\n  다른 실행의 미검수 오토라벨 교체: ${n(d.replace)}\n`
-        + `  건너뜀 - 사람 라벨 있음 ${n(d.labeled)} · 이미 보냄 ${n(d.same)} · 답을 못 읽음 ${n(d.bad)} · 데이터셋에 없음 ${n(d.missing)}`
+      if (!d.send && !d.replace) return toast(`보낼 클립이 없습니다 (이미 보냄 ${n(d.same)} · 답을 못 읽음 ${n(d.bad)} · 데이터셋에 없음 ${n(d.missing)})`, 5000);
+      if (!confirm(`${a.dataset_name}에 오토라벨을 저장할까요?\n\n`
+        + `  새로 넣음: ${n(d.send)}\n  다른 실행의 오토라벨 교체: ${n(d.replace)}\n`
+        + `  등록·교체 대상 중 기존 휴먼 라벨이 있는 클립: ${n(d.with_human)}\n`
+        + `  건너뜀 - 이미 보냄 ${n(d.same)} · 답을 못 읽음 ${n(d.bad)} · 데이터셋에 없음 ${n(d.missing)}`
         + (notes ? `\n\n변환 알림(클립 수):\n${notes}` : '')
-        + '\n\nGT(labels.json)에는 들어가지 않습니다. 진행할까요?')) return;
+        + '\n\n기존 휴먼 라벨은 유지됩니다.')) return;
       const r = await post('send', false);
       toast(`보냈습니다: ${n(r.send + r.replace)}개`, 4000);
       agAuto(name);
@@ -3613,7 +3608,7 @@ async function refreshJobs() {
   } catch (e) {}
 }
 setInterval(() => {
-  if (labelTabShown() && !isLabeler()) refreshJobs();
+  if (autoTabShown()) refreshJobs();
 }, 5000);
 
 /* 사내망에서 들어온 라벨러는 [휴먼 레이블] 탭만 쓴다(서버가 다른 API 를 막는다).
