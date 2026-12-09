@@ -1611,7 +1611,7 @@ def autolabel_target(name: str):
                                 else "nas")
     ds = scope_dataset(data)
     if ds is None:
-        raise ValueError(f"이 실행의 데이터({data})에는 [라벨링&추론] 저장소가 없습니다")
+        raise ValueError(f"이 실행의 데이터({data})에는 [휴먼 레이블] 라벨 저장소가 없습니다")
     return d, ds, argv.get("model") or ""
 
 
@@ -2024,6 +2024,47 @@ def preset_run_options(d: dict) -> dict:
             "recheck": o.get("recheck", True) is not False}
 
 
+def autolabel_after(j: dict, proc) -> None:
+    """[오토 레이블]에서 시작한 작업(opts.autolabel): 성공으로 끝나면 결과(clip_results_all.csv,
+    재확인까지 반영)를 그 데이터셋의 미검수 오토라벨로 보낸다 - [추론 결과]의 "오토라벨로 보내기"와
+    같은 동작이다(사람 라벨이 있는 클립은 건너뛴다). 결과는 작업 로그 끝과 서버 로그에 남는다.
+    브라우저가 닫혀 있어도 보내도록 작업마다 스레드 하나가 끝나기를 기다린다."""
+    rc = proc.wait()
+    if rc != 0:
+        return
+    try:
+        txt = Path(j["log"]).read_text(encoding="utf-8", errors="replace")
+        mm = re.search(r"run dir\s*:\s*(\S+)", txt)
+        if not mm:
+            raise ValueError("작업 로그에서 결과 폴더를 찾지 못했습니다")
+        rd = Path(mm.group(1))
+        rd = (rd if rd.is_absolute() else ROOT / rd).resolve()
+        name = rd.relative_to(RESULTS.resolve()).as_posix()
+        d, ds, model = autolabel_target(name)
+        rows = read_result_rows(d)
+        for _ in range(60):                    # 클립 목록을 만드는 중이면 잠시 기다린다
+            try:
+                res = ds.import_auto(rows, name, model, j.get("by") or "local")
+                break
+            except RuntimeError:
+                time.sleep(30)
+        else:
+            raise RuntimeError("클립 목록 준비가 끝나지 않았습니다")
+        j["autolabel"] = dict(res, dataset=ds.id)
+        msg = (f"[autolabel] {name} -> [휴먼 레이블] {ds.name}: 새로 넣음 {res['send']} · "
+               f"교체 {res['replace']} · 건너뜀(사람 라벨 있음 {res['labeled']}, 이미 보냄 "
+               f"{res['same']}, 답을 못 읽음 {res['bad']}, 데이터셋에 없음 {res['missing']})")
+    except Exception as e:                     # noqa: BLE001 - 작업 자체는 끝났다
+        j["autolabel"] = {"error": f"{type(e).__name__}: {e}"}
+        msg = f"[autolabel] 오토라벨로 보내지 못했습니다 - {type(e).__name__}: {e}"
+    print(msg, flush=True)
+    try:
+        with open(j["log"], "a", encoding="utf-8") as fh:
+            fh.write("\n" + msg + "\n")
+    except OSError:
+        pass
+
+
 def start_job(opts: dict) -> dict:
     if opts.get("options_from_preset"):
         if not opts.get("prompt_preset"):
@@ -2041,10 +2082,13 @@ def start_job(opts: dict) -> dict:
                             start_new_session=True)
     job = {"id": jid, "cmd": cmd, "pid": proc.pid, "log": str(log_path),
            "started": time.time(), "status": "running", "opts": opts,
+           "by": opts.get("by") or "local",
            # 단일 클립 조회면 프런트가 끝난 뒤 이 uuid 로 시각화를 찾는다.
            "single_uuid": (opts.get("single_uuid") or "").strip() or None}
     with JOBS_LOCK:
         JOBS[jid] = dict(job, _proc=proc)
+    if opts.get("autolabel") and NL is not None:
+        threading.Thread(target=autolabel_after, args=(JOBS[jid], proc), daemon=True).start()
     return job
 
 
@@ -2244,7 +2288,7 @@ class Handler(BaseHTTPRequestHandler):
         if NL is not None and self._me() is None:
             return self._json({"error": "로그인이 필요합니다", "login": True}, 401)
         return self._json({"error": "이 기능은 서버 관리자만 쓸 수 있습니다 "
-                                    "(NAS 라벨링 탭에서 관리자 계정으로 로그인)",
+                                    "([휴먼 레이블] 탭에서 관리자 계정으로 로그인)",
                            "restricted": True}, 403)
 
     # --- 라우팅 ---
@@ -2353,7 +2397,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(search_clips(q))
 
         if p == "/api/nas_search":
-            return self._json(search_nas_clips(q))
+            res = search_nas_clips(q)
+            # [이 클립 라벨 편집]이 [휴먼 레이블]의 어느 데이터셋을 열지.
+            try:
+                res["dataset"] = autolabel_target(q.get("run", ""))[1].id
+            except Exception:
+                res["dataset"] = None
+            return self._json(res)
 
         if p == "/api/taxonomy":
             name = q.get("scene") or Path(config.SCENE_JSON).name
@@ -2515,7 +2565,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/job":
             if b.get("stop"):
                 return self._json({"stopped": stop_job(b["id"])})
-            return self._json(start_job(b))
+            return self._json(start_job(dict(b, by=(self._me() or {}).get("user") or "local")))
 
         return self._err("unknown endpoint: " + p, 404)
 

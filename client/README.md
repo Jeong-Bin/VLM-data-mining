@@ -126,7 +126,7 @@ ssh -p 22 etri@10.254.82.152 "echo key-ok"
 | 서버의 코드 위치 | `/home/etri/workplace/VLM-data-mining` (`REMOTE_DIR`) |
 | SSH 포트 | `22` (92.108 서버는 1024) |
 | GUI 포트 | `8000` |
-| 영상 소스 | `local` (`nas` 로 바꾸면 NAS 청크 zip) |
+| 영상 소스 | `nas` (NAS 청크 zip. `local` 로 바꾸면 서버의 pav_sample) |
 
 인자로도 덮어쓸 수 있다:
 

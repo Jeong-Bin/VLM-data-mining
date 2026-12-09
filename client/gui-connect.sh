@@ -21,7 +21,7 @@ REMOTE_DIR="${REMOTE_DIR:-/home/etri/workplace/VLM-data-mining}"
 SSH_PORT="${SSH_PORT:-22}"            # 10.254.82.152 는 22, 예전 10.254.92.108 은 1024
 RPORT="${RPORT:-8000}"
 LPORT="${LPORT:-${2:-8000}}"
-DATA="${DATA:-local}"
+DATA="${DATA:-nas}"
 # 버전은 같은 폴더의 VERSION 파일 한 곳에만 적는다. 화면에 찍고 서버에 넘겨
 # 새 버전이 있으면 서버가 알려 준다.
 CLIENT_VERSION="$(tr -d '\r\n ' < "$(dirname "$0")/VERSION" 2>/dev/null || true)"

@@ -1,7 +1,7 @@
 {
   "_meta": {
     "labeled_by": "admin",
-    "date": "2026-11-27",
+    "date": "2026-12-09",
     "source_run": "",
     "guide": "",
     "dataset": "/volume1/OPEN_DATASET/NVIDIA_DATASET/20260901",
@@ -6817,6 +6817,42 @@
         "precipitation": 2,
         "road_surface": 2,
         "atmospheric_obscurants": 1
+      },
+      "note": ""
+    },
+    "775ca1cd-4804-4d07-bff8-5b817ee0a65f": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [
+        "fog"
+      ],
+      "weather": {
+        "illumination": 3,
+        "precipitation": 0,
+        "road_surface": 2,
+        "atmospheric_obscurants": 1
+      },
+      "note": ""
+    },
+    "38a3f022-ea21-4735-8e87-7a8faa63089c": {
+      "labeler": {
+        "id": "admin",
+        "name": "admin"
+      },
+      "classes": {},
+      "Dynamic object": 0,
+      "Driving environment": 0,
+      "rain_snow_fog": [],
+      "weather": {
+        "illumination": 0,
+        "precipitation": 0,
+        "road_surface": 0,
+        "atmospheric_obscurants": 0
       },
       "note": ""
     }

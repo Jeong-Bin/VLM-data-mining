@@ -31,7 +31,7 @@ rem 10.254.82.152 uses ssh port 22, 10.254.92.108 uses ssh port 1024.
 set "SSH_PORT=22"
 set "RPORT=8000"
 set "LPORT=8000"
-set "DATA=local"
+set "DATA=nas"
 
 rem  The client version lives in ONE place: the VERSION file next to this
 rem  file. It is shown below and sent to the server, which warns when a

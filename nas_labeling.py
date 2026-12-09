@@ -360,6 +360,10 @@ class Schema:
         self.file = taxonomy_path.name
         self.groups: dict[str, list[str]] = {}
         for scen in scene.get("special", {}).get("scenarios", []):
+            # 클래스가 하나도 없는 시나리오는 점수 칸을 만들지 않는다 - 만들면 라벨마다
+            # 의미 없는 묶음 점수(0)가 저장된다(2026-12, 빈 "test" 시나리오).
+            if not scen.get("classes"):
+                continue
             self.groups[scen["name"]] = [c["name"] for c in scen.get("classes", [])]
         self.cat_group = {c: g for g, cs in self.groups.items() for c in cs}
         self.group_values = {g: list(CT.group_values(g)) if g in CT.GROUP_RUBRICS
