@@ -1100,15 +1100,16 @@ class Dataset:
         return self._auto_pending[1]
 
     def import_auto(self, rows: list[dict], run: str, model: str, by: str,
-                    dry: bool = False) -> dict:
+                    dry: bool = False, completed=None) -> dict:
         """추론 결과를 클립의 오토라벨로 저장한다.
 
-        같은 클립에 다른 실행의 오토라벨이 있으면 이번 것으로 바꾼다.
+        수동 저장은 선택한 실행으로 바꾼다. 자동 저장은 더 최신 결과가 있으면 건너뛴다.
         dry 면 세기만 한다(화면이 보내기 전에 확인을 받는다).
         """
         self.require_index()
         res = {"rows": len(rows), "send": 0, "replace": 0, "same": 0, "with_human": 0,
-               "missing": 0, "bad": 0, "notes": {}}
+               "newer": 0, "missing": 0, "bad": 0, "notes": {}}
+        order = completed(run) if completed is not None else None
         ts = now_iso()
         events = []
         with self.label_write():
@@ -1131,6 +1132,9 @@ class Dataset:
                 cur = self.auto.get(u)
                 if cur and cur[0] == run:
                     res["same"] += 1
+                    continue
+                if cur and order is not None and completed(cur[0]) > order:
+                    res["newer"] += 1
                     continue
                 res["replace" if cur else "send"] += 1
                 if u in self.labels:

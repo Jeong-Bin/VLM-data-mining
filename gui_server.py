@@ -36,6 +36,7 @@ import threading
 import time
 import urllib.parse
 from datetime import datetime
+from functools import cache
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -1621,6 +1622,34 @@ def autolabel_target(name: str):
     return d, ds, argv.get("model") or ""
 
 
+def auto_result_order(name: str) -> tuple[int, str]:
+    try:
+        finished = (RESULTS / name / "clip_results_all.csv").stat().st_mtime_ns
+    except OSError:
+        finished = 0
+    return finished, Path(name).name
+
+
+def past_auto_runs(data: str) -> list[dict]:
+    dataset = scope_dataset(data)
+    if dataset is None or dataset.kind != "nas":
+        return []
+    runs = []
+    for directory in run_dirs():
+        name = rel_run_name(directory)
+        order = auto_result_order(name)
+        if not order[0]:
+            continue
+        try:
+            _, target, _ = autolabel_target(name)
+        except ValueError:
+            continue
+        if target is dataset:
+            memo = run_config_of(directory).get("key", {}).get("memo", "")
+            runs.append((order, {"name": name, "memo": memo}))
+    return [run for _, run in sorted(runs, key=lambda item: item[0], reverse=True)]
+
+
 def read_result_rows(run_dir: Path) -> list[dict]:
     """clip_results_all.csv(2차 확인까지 반영된 최종 결과)의 행. uuid 중복은 앞의 것."""
     import csv
@@ -2036,8 +2065,8 @@ def preset_run_options(d: dict) -> dict:
 
 def autolabel_after(j: dict, proc) -> None:
     """[오토 레이블]에서 시작한 작업(opts.autolabel): 성공으로 끝나면 결과(clip_results_all.csv,
-    재확인까지 반영)를 그 데이터셋의 오토라벨로 보낸다. [추론 결과]의 "오토라벨로 보내기"와
-    같은 동작이다. 결과는 작업 로그 끝과 서버 로그에 남는다.
+    재확인까지 반영)를 그 데이터셋의 오토라벨로 저장한다. 자동 저장 순서가 뒤바뀌어도
+    더 최근에 완료된 결과를 유지한다. 결과는 작업 로그 끝과 서버 로그에 남는다.
     브라우저가 닫혀 있어도 보내도록 작업마다 스레드 하나가 끝나기를 기다린다."""
     rc = proc.wait()
     if rc != 0:
@@ -2052,9 +2081,11 @@ def autolabel_after(j: dict, proc) -> None:
         name = rd.relative_to(RESULTS.resolve()).as_posix()
         d, ds, model = autolabel_target(name)
         rows = read_result_rows(d)
+        completed = cache(auto_result_order)
         for _ in range(60):                    # 클립 목록을 만드는 중이면 잠시 기다린다
             try:
-                res = ds.import_auto(rows, name, model, j.get("by") or "local")
+                res = ds.import_auto(rows, name, model, j.get("by") or "local",
+                                     completed=completed)
                 break
             except RuntimeError:
                 time.sleep(30)
@@ -2063,7 +2094,8 @@ def autolabel_after(j: dict, proc) -> None:
         j["autolabel"] = dict(res, dataset=ds.id)
         msg = (f"[autolabel] {name} -> [오토 레이블] {ds.name}: 새로 넣음 {res['send']} · "
                f"교체 {res['replace']} (등록·교체 중 휴먼 라벨 있음 {res['with_human']}) · 건너뜀(이미 보냄 "
-               f"{res['same']}, 답을 못 읽음 {res['bad']}, 데이터셋에 없음 {res['missing']})")
+               f"{res['same']}, 더 최신 결과 있음 {res['newer']}, 답을 못 읽음 {res['bad']}, "
+               f"데이터셋에 없음 {res['missing']})")
     except Exception as e:                     # noqa: BLE001 - 작업 자체는 끝났다
         j["autolabel"] = {"error": f"{type(e).__name__}: {e}"}
         msg = f"[autolabel] 오토라벨로 보내지 못했습니다 - {type(e).__name__}: {e}"
@@ -2371,6 +2403,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(gpu_status())
 
         if p == "/api/autolabel":
+            if "data" in q:
+                return self._json({"runs": past_auto_runs(q["data"])})
             try:
                 d, ds, model = autolabel_target(q.get("name", ""))
             except ValueError as e:

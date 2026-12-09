@@ -35,6 +35,12 @@ const kindOf = id => (NL.datasets.find(d => d.id === id) || {}).kind || 'nas';
    점수를 누르거나 저장할 수 없다(고른 점수는 보라색). 사람 라벨은 [휴먼 레이블]에서. */
 const autoTab = () => !$('#tab-alabel').classList.contains('hide');
 let viewAuto = false;
+let autoReference = '';
+window.nlSetAutoReference = (data, run) => {
+  if (data !== NL.ds || run === autoReference) return;
+  autoReference = run;
+  if (autoTab() && NL.rows.length) renderRows();
+};
 const formLabel = () => !NL.cur ? null
   : viewAuto ? (NL.cur.auto && NL.cur.auto.label) || null
   : NL.cur.label || (NL.cur.auto && NL.cur.auto.label);
@@ -52,6 +58,7 @@ function syncView() {
   $('#nl-formp').classList.toggle('nl-ro', a);
   $('#nl-note').readOnly = a;
   if (NL.schema) { NL.dirty = false; fillForm(formLabel()); }
+  if (NL.rows.length) renderRows();
 }
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -131,6 +138,7 @@ async function boot() {
 async function selectDataset(id) {
   releaseClaim();
   NL.ds = id; NL.cur = null; NL.offset = 0; NL.seq = 0; NL.dirty = false;
+  autoReference = '';
   NL.sel = new Set(); NL.selAnchor = null;
   lsSet(LS_DS, id);
   applyKind(kindOf(id));
@@ -140,6 +148,7 @@ async function selectDataset(id) {
     nd.value = dv;
     if (autoTab()) nd.dispatchEvent(new Event('change'));
   }
+  if (autoTab()) refreshPastAutoRuns({ reset: true });
   const d = NL.datasets.find(x => x.id === id) || {};
   $('#nl-path').innerHTML = (d.kind === 'local' ? `로컬: ${esc(d.local_path)}`
     : `NAS: ${esc(d.nas_path)}<br>서버: ${esc(d.local_path)}`)
@@ -254,10 +263,11 @@ function fmtTs(ts, full) {
   return full ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : `${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
 }
 function badge(r) {
-  // 오토라벨 저장과 휴먼 라벨 완료는 각각 표시한다.
-  let s = r.auto ? `<span class="st au" title="${r.labeled ? '저장된 오토라벨'
-    : '미검수 오토라벨'} · ${esc(r.auto)}">오토라벨</span>` : '';
-  if (r.labeled) s += (s ? ' ' : '') + '<span class="st ok">라벨 완료</span>';
+  const auto = autoTab();
+  const color = auto && r.auto !== autoReference ? 'au-old' : 'au';
+  let s = r.auto ? `<span class="st ${color}" title="${r.labeled ? '저장된 오토라벨'
+    : '미검수 오토라벨'} · ${esc(r.auto)}">Auto</span>` : '';
+  if (r.labeled) s += (s ? ' ' : '') + '<span class="st ok">Human</span>';
   else if (!r.auto) s = '<span class="st">미라벨</span>';
   const c = r.claimed_by;
   if (c) s += ` <span class="st wk" title="${esc(c)} 님이 보고 있습니다">✎ ${esc(c)}</span>`;
@@ -895,6 +905,7 @@ async function poll() {
       const first = NL.autoVer === -1;
       NL.autoVer = j.auto_ver;
       if (!first) {
+        if (autoTab()) refreshPastAutoRuns();
         await loadList();
         // 열어 둔 클립의 오토라벨도 바뀌었을 수 있다(추론이 끝나 자동으로 들어옴).
         if (NL.cur && !NL.dirty) await openClip(NL.cur.uuid, { force: true, quiet: true });
