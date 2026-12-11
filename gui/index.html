@@ -552,12 +552,14 @@ body.nl-resizing video{pointer-events:none}
   font-size:12px;line-height:1.55}
 .nl-rb dt{font-weight:650;text-align:center}
 .nl-rb dd{margin:0}
-/* 입력 칸은 화면 높이에 붙여 두고 안에서만 스크롤한다 - 페이지가 같이 내려가면
-   저장 버튼과 영상이 번갈아 화면 밖으로 나간다. */
-.nl-formp{position:sticky;top:calc(var(--hdr-h, 64px) + 8px);max-height:calc(100vh - var(--hdr-h, 64px) - 20px);overflow:auto}
 .nl-listp .row{margin-bottom:8px}
-.nl-scroll{max-height:calc(100vh - 330px);min-height:240px}
-.nl-scroll td,.nl-scroll th{padding:4px 6px}
+.nl-scroll{
+  --nl-list-row:28px;
+  max-height:var(--nl-list-height, calc(100dvh - var(--hdr-h, 64px)));
+  min-height:calc(2 * var(--nl-list-row) + 2px);
+  scrollbar-width:thin;
+}
+.nl-scroll td,.nl-scroll th{height:var(--nl-list-row);padding:3px 6px;line-height:18px;vertical-align:middle}
 #nl-rows tr{cursor:pointer}
 /* uuid 칸: 전체 uuid 를 넣고 칸 폭(--nl-uw, 머리줄 오른쪽 끝을 끌어 정한다)에
    안 들어가는 뒷부분만 … 로 줄인다. 넓히면 그만큼 더 보인다. */
@@ -648,7 +650,6 @@ body.nl-resizing video{pointer-events:none}
 .nl-rub{color:var(--muted);font-size:11px;line-height:1.45;margin:2px 0 4px;
   display:-webkit-box;-webkit-line-clamp:3;line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 /* 날씨 축은 영어 줄과 한국어 줄을 함께 보여 주므로 3줄로 자르지 않는다. */
-.nl-rub.wx{display:block;white-space:pre-line}
 .nl-rub:empty{display:none}
 .nl-rub.diff{color:var(--warn)}
 .nl-sec{color:var(--muted);font-size:12px;font-weight:600;margin:12px 0 6px}
@@ -658,7 +659,9 @@ body.nl-resizing video{pointer-events:none}
 .nl-ev.create{border-color:var(--ok)}.nl-ev.update{border-color:var(--accent)}.nl-ev.delete{border-color:var(--bad)}
 .nl-ev ul{margin:2px 0 0;padding-left:16px;color:var(--muted);font-size:12px}
 .nl-ev li .mono{color:var(--fg)}
-.nl-hist{max-height:320px;overflow:auto}
+.nl-hist{max-height:320px;overflow:auto;margin-top:6px}
+.nl-hist-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.nl-hist-head h2{margin:0}
 kbd{font:11px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
 button.primary kbd{color:#000}
 /* ---------- [도움말] 탭 ---------- */
@@ -1087,7 +1090,10 @@ button.primary kbd{color:#000}
           <p class="muted">왼쪽 목록에서 클립을 고르거나 [다음 미라벨]을 누르세요.</p>
         </div>
         <div class="panel">
-          <h2>수정 이력</h2>
+          <div class="nl-hist-head">
+            <h2>수정 이력</h2>
+            <button type="button" class="pill" id="nl-hist-toggle" aria-controls="nl-hist" aria-expanded="true">접기</button>
+          </div>
           <div id="nl-hist" class="nl-hist muted">클립을 열면 표시됩니다.</div>
         </div>
       </div>
@@ -1366,7 +1372,7 @@ button.primary kbd{color:#000}
     </table>
     <h3>라벨 (오른쪽)</h3>
     <table class="hp-tbl">
-      <tr><td>클래스 점수</td><td>영상에 나온 클래스만 1~4 를 누릅니다. 0 은 없음. 버튼에 마우스를 올리면 기준표가 보입니다.</td></tr>
+      <tr><td>클래스 점수</td><td>영상에 나온 클래스만 1~4 를 누릅니다. 0 은 없음.</td></tr>
       <tr><td>그룹 점수</td><td>상위 클래스 점수. 클래스 점수의 최댓값이 자동으로 들어가며, 직접 바꿀 수 있습니다.</td></tr>
       <tr><td>비 / 눈 / 안개</td><td>해당하는 것을 누릅니다(여러 개 가능).</td></tr>
       <tr><td>날씨 4축</td><td>조도 · 강수 · 노면 · 대기 가림을 0~4 로.</td></tr>

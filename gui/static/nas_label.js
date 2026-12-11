@@ -838,13 +838,9 @@ function scaleMap(text) {
   });
   return m;
 }
-function catRubric(c, g) {
-  const own = NL.schema.class_rubrics[c];
-  return own ? own.scale : (NL.schema.group_rubrics[g] || {}).scale || {};
-}
-function seg(key, vals, title) {
+function seg(key, vals) {
   return `<span class="seg" data-k="${esc(key)}">${vals.map(v =>
-    `<button type="button" data-v="${v}" title="${esc(title ? title(v) : '')}">${v === null ? '0' : v}</button>`).join('')}</span>`;
+    `<button type="button" data-v="${v}">${v === null ? '0' : v}</button>`).join('')}</span>`;
 }
 
 /* 고를 수 있는 점수는 기준표 눈금을 따른다(서버가 constrained_tier 에서 읽어 준다). */
@@ -854,25 +850,18 @@ const catVals = c => (NL.schema.class_values || {})[c] || [1, 2, 3, 4];
 function buildForm() {
   const S = NL.schema;
   const groups = Object.entries(S.groups).map(([g, cats]) => {
-    const gr = (S.group_rubrics[g] || {}).scale || {};
     return `<div class="nl-group">
       <div class="nl-gh"><b>${esc(g)}</b>
-        ${seg('g:' + g, groupVals(g), v => gr[v] ? `${v}: ${gr[v]}` : `${v}: (기준표에 없는 값)`)}</div>
+        ${seg('g:' + g, groupVals(g))}</div>
       <div class="nl-rub" id="nl-grub-${cssKey(g)}"></div>
-      ${cats.map(c => {
-        const rb = catRubric(c, g);
-        return `<div class="nl-line" data-cat="${esc(c)}"><span class="nm" title="${esc(c)}">${esc(c)}</span>
-          ${seg('c:' + c, [null, ...catVals(c)], v => v === null ? '0: 없음' : (rb[v] ? `${v}: ${rb[v]}` : `${v}`))}</div>`;
-      }).join('')}
+      ${cats.map(c => `<div class="nl-line" data-cat="${esc(c)}"><span class="nm" title="${esc(c)}">${esc(c)}</span>
+          ${seg('c:' + c, [null, ...catVals(c)])}</div>`).join('')}
     </div>`;
   }).join('');
-  const weather = S.weather_axes.map(a => {
-    const sm = scaleMap(S.weather_scales[a]);
-    return `<div class="nl-line"><span class="nm" title="${esc(a)}">${esc(AXIS_KO[a] || a)}
+  const weather = S.weather_axes.map(a =>
+    `<div class="nl-line"><span class="nm" title="${esc(a)}">${esc(AXIS_KO[a] || a)}
         <span class="muted mono" style="font-size:10px">${esc(a)}</span></span>
-      ${seg('w:' + a, [0, 1, 2, 3, 4], v => sm[v] ? `${v}: ${sm[v]}` : String(v))}</div>
-      <div class="nl-rub wx" id="nl-wrub-${a}"></div>`;
-  }).join('');
+      ${seg('w:' + a, [0, 1, 2, 3, 4])}</div>`).join('');
   const labelActions = `<div class="nl-btns">
     <button class="primary" type="button" data-label-action="save">저장 <kbd>Ctrl+S</kbd></button>
     <button class="primary" type="button" data-label-action="next">저장 후 다음 <span class="nl-nextw">${nextWord()}</span> <kbd>Ctrl+↵</kbd></button>
@@ -882,9 +871,8 @@ function buildForm() {
   $('#nl-form').innerHTML = `
     ${labelActions}
     <div class="nl-sub2"><span class="hv">클래스는 나온 것만 1~4로 고릅니다(0은 없음). 그룹 점수는 클래스 최댓값이
-      자동으로 들어가며, 직접 바꿀 수 있습니다. 버튼에 마우스를 올리면 기준표가 보입니다.</span><span class="av">이 클립의
-      오토라벨(모델이 매긴 값)을 보라색으로 보여 줍니다. 여기서는 고칠 수 없고, 사람 라벨은 [휴먼 레이블]에서 답니다.
-      버튼에 마우스를 올리면 기준표가 보입니다.</span></div>
+      자동으로 들어가며, 직접 바꿀 수 있습니다.</span><span class="av">이 클립의
+      오토라벨(모델이 매긴 값)을 보라색으로 보여 줍니다. 여기서는 고칠 수 없고, 사람 라벨은 [휴먼 레이블]에서 답니다.</span></div>
     ${groups}
     <div class="nl-sec">비 / 눈 / 안개</div>
     <div>${S.rain_snow_fog.map(x =>
@@ -1025,22 +1013,15 @@ function renderForm() {
       const line = $(`#nl-form .nl-line[data-cat="${CSS.escape(c)}"]`);
       if (line) line.classList.toggle('has', f.cats[c] != null);
     });
-    const gr = (S.group_rubrics[g] || {}).scale || {}, mx = groupMax(g), el = $('#nl-grub-' + cssKey(g));
-    const txt = gr[f.groups[g]] ? `${f.groups[g]}: ${gr[f.groups[g]]}` : '';
+    const mx = groupMax(g), el = $('#nl-grub-' + cssKey(g));
     // 눈금이 바뀌기 전에 저장한 값은 누를 버튼이 없다 - 말없이 두면 빈칸처럼 보인다.
     const legal = groupVals(g).includes(f.groups[g]);
     el.className = 'nl-rub' + (f.groups[g] !== mx || !legal ? ' diff' : '');
     el.textContent = !legal
       ? `저장된 점수 ${f.groups[g]}점은 기준표에 없습니다. ${groupVals(g).join(', ')} 중에서 고르세요.`
-      : f.groups[g] !== mx ? `클래스 최댓값(${mx})과 다르게 매겼습니다. ${txt}` : txt;
-    el.title = txt;
+      : f.groups[g] !== mx ? `클래스 최댓값(${mx})과 다르게 매겼습니다.` : '';
   }
-  S.weather_axes.forEach(a => {
-    on('w:' + a, f.weather[a]);
-    const v = f.weather[a], wr = $('#nl-wrub-' + a);
-    const en = scaleMap(S.weather_scales[a])[v], ko = scaleMap((S.weather_scales_ko || {})[a])[v];
-    wr.textContent = wr.title = v ? [en, ko].filter(Boolean).join('\n') : '';
-  });
+  S.weather_axes.forEach(a => on('w:' + a, f.weather[a]));
   $$('#nl-form [data-rsf]').forEach(p => p.classList.toggle('on', f.rsf.has(p.dataset.rsf)));
   $$('#nl-form [data-label-action]').forEach(b => {
     b.disabled = !NL.cur || (b.dataset.labelAction === 'delete' && !NL.cur.row.labeled);
@@ -1158,6 +1139,12 @@ function banner(msg, act) {
 }
 
 /* ---------- 이력 ---------- */
+$('#nl-hist-toggle').onclick = ev => {
+  const collapsed = $('#nl-hist').classList.toggle('hide');
+  ev.currentTarget.textContent = collapsed ? '펼치기' : '접기';
+  ev.currentTarget.setAttribute('aria-expanded', String(!collapsed));
+};
+
 function fmtV(v) {
   if (v === null || v === undefined) return '<span class="muted">없음</span>';
   if (typeof v === 'string') return v === '' ? '<span class="muted">(빈 값)</span>' : `"${esc(v)}"`;
@@ -1741,6 +1728,37 @@ function initSashes() {
   layout();
 }
 initSashes();
+
+function initListHeight() {
+  const header = $('header'), panel = $('.nl-listp'), list = $('.nl-scroll');
+  let scheduled = false;
+  function fit() {
+    scheduled = false;
+    if (!panel.offsetWidth) return;
+    const box = panel.getBoundingClientRect();
+    const visibleTop = Math.max(box.top, header.getBoundingClientRect().bottom + 12);
+    const listChrome = box.height - list.getBoundingClientRect().height;
+    const height = Math.max(0, Math.floor(document.documentElement.clientHeight - visibleTop - listChrome - 12));
+    const next = `${height}px`;
+    if (list.style.getPropertyValue('--nl-list-height') !== next) {
+      list.style.setProperty('--nl-list-height', next);
+    }
+  }
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(fit);
+  }
+  // 탭 줄이나 필터 줄이 줄바꿈되거나, 목록 위의 패널이 열리면 다시 계산한다.
+  const observer = new ResizeObserver(schedule);
+  for (const el of [header, $('main'), panel, ...panel.querySelectorAll('.row')]) {
+    observer.observe(el);
+  }
+  window.addEventListener('resize', schedule);
+  window.addEventListener('scroll', schedule, { passive: true });
+  schedule();
+}
+initListHeight();
 
 /* ---------- 목록 uuid 칸 폭 ----------
    머리줄 uuid 칸의 오른쪽 끝을 끌면 칸이 넓어지며 … 로 줄였던 uuid 가 더 보인다.
