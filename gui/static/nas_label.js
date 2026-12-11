@@ -578,7 +578,9 @@ function renderHazardTiming() {
     && Number.isFinite(video.duration) && video.duration > 0);
   const human = viewAuto ? NL.cur.label?.time_spans : NL.form?.hazard;
   const hasGT = human != null;
-  box.classList.toggle('hide', viewAuto && !auto && !hasGT);
+  const humanClasses = Object.keys(viewAuto ? NL.cur.label?.classes || {} : NL.form?.cats || {});
+  const showHuman = !viewAuto || hasGT;
+  box.classList.toggle('hide', !auto && !(showHuman && humanClasses.length));
   if (box.classList.contains('hide')) { box.replaceChildren(); return; }
   const duration = hazardDuration(video);
   if (!duration) {
@@ -599,8 +601,7 @@ function renderHazardTiming() {
   try { if (typeof spans === 'string') spans = JSON.parse(spans || '{}'); }
   catch (e) { spans = {}; }
   const autoClasses = Object.keys(auto?.label?.classes || {});
-  const humanClasses = Object.keys(viewAuto ? NL.cur.label?.classes || {} : NL.form?.cats || {});
-  const classes = [...new Set([...autoClasses, ...(hasGT || !viewAuto ? humanClasses : [])])];
+  const classes = [...new Set([...autoClasses, ...(showHuman ? humanClasses : [])])];
   const shownDuration = Math.floor(duration * 1000) / 1000;
   box.innerHTML = `<div class="nl-hazard-title">Hazard timing <span class="muted">0–${shownDuration}초</span></div>`
     + (classes.length ? classes : [null]).map(name => {
@@ -608,7 +609,7 @@ function renderHazardTiming() {
       const predEmpty = autoClasses.includes(name)
         ? (NL.cur.autoTiming ? '시간 구간 없음' : '시간 구간 예측 없음') : '';
       return `<div class="nl-hazard-row"><span title="${esc(name || 'Normal')}">${esc(name || 'Normal')}</span><div>
-        ${!viewAuto || hasGT ? hazardTrack('GT', human?.[name], duration, gtEmpty) : ''}
+        ${showHuman && humanClasses.includes(name) ? hazardTrack('GT', human?.[name], duration, gtEmpty) : ''}
         ${auto ? hazardTrack('Auto', spans?.[name], duration, predEmpty) : ''}
         </div></div>`;
     }).join('')
@@ -632,9 +633,10 @@ function renderHazardEditor() {
   const classes = Object.keys(f.cats).filter(c => f.cats[c] >= 1);
   const entered = hazardEntries(f.hazard);
   const rows = entered.map(({ name, span }, i) => `<tr data-hazard-row="${i}">
-    <td><select data-hazard-class aria-label="위험 구간 클래스">
+    <td><div class="nl-hazard-input"><select data-hazard-class aria-label="위험 구간 클래스">
       ${classes.map(c => `<option value="${esc(c)}" ${c === name ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-    </select></td>
+    </select>
+    <button type="button" data-hazard-copy aria-label="${esc(name)} 구간 복제">복제</button></div></td>
     ${[0, 1].map(axis => `<td><div class="nl-hazard-input">
       <input type="number" min="0" step="any" data-hazard-value="${axis}"
         aria-label="${esc(name)} ${axis ? '종료' : '시작'} 초" value="${esc(span[axis] ?? '')}"
@@ -646,7 +648,7 @@ function renderHazardEditor() {
     </select></td>
     <td><button type="button" data-hazard-remove aria-label="${esc(name)} 구간 삭제">삭제</button></td></tr>`).join('');
   box.innerHTML = `<p class="muted">${rows
-      ? '점수를 매긴 클래스 중에서 선택하고 시작·종료 초를 입력하세요. [현재]는 영상의 재생 위치를 입력합니다.'
+      ? '시작·종료 초를 입력하거나 [현재]로 영상 위치를 가져오세요. 같은 클래스에 구간을 더하려면 [복제] 후 시간을 바꾸세요.'
       : '클래스에 1점 이상을 매기면 위험 구간 행이 생깁니다.'}</p>
     ${rows ? `<div class="scroll"><table class="nl-hazard-edit-table"><thead>
       <tr><th>클래스</th><th>시작 (초)</th><th>종료 (초)</th><th>위험도</th><th></th></tr>
@@ -658,7 +660,8 @@ function renderHazardEditor() {
     return Math.floor((video?.currentTime || 0) * 1000) / 1000;
   };
   box.querySelectorAll('[data-hazard-row]').forEach(row => {
-    const { name, span, index } = entered[+row.dataset.hazardRow];
+    const rowIndex = +row.dataset.hazardRow;
+    const { name, span, index } = entered[rowIndex];
     const remove = () => {
       f.hazard[name].splice(index, 1);
       if (!f.hazard[name].length) delete f.hazard[name];
@@ -671,6 +674,14 @@ function renderHazardEditor() {
       f.hazard = { ...f.hazard, [target]: [...other, span] };
       changed();
       renderHazardEditor();
+    };
+    row.querySelector('[data-hazard-copy]').onclick = () => {
+      f.hazard[name].splice(index + 1, 0, [...span]);
+      changed();
+      renderHazardEditor();
+      const start = box.querySelector(`[data-hazard-row="${rowIndex + 1}"] [data-hazard-value="0"]`);
+      start?.focus();
+      start?.select();
     };
     for (const input of row.querySelectorAll('[data-hazard-value]')) {
       input.oninput = () => {
@@ -688,6 +699,10 @@ function renderHazardEditor() {
     }
     row.querySelector('[data-hazard-remove]').onclick = () => {
       remove();
+      if (!Object.hasOwn(f.hazard, name)) {
+        setField('c:' + name, null);
+        return;
+      }
       changed();
       renderHazardEditor();
     };
