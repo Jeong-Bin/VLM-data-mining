@@ -423,5 +423,20 @@ Respond with ONLY a JSON object, no other text:
  "present": <true or false>,
  "score": <integer {present} if present, otherwise 0>}"""
 
+P_RECHECK_TIMING_SCORED = """If present is true, split the time the element was in the clip into stretches.
+Score each stretch from 0 to 4 using the same scale as the clip score above.
+Start a new stretch when the risk score changes. Each stretch lasts at least
+1 second, and no stretch may score higher than the clip score you gave.
+Read the video timestamps in seconds from its start. In the same JSON answer,
+add "time_spans": {"{name}": [[<start seconds>, <end seconds>, <score 0-4>], ...]}.
+If present is false, return an empty object in "time_spans"."""
+
+P_RECHECK_TIMING_UNSCORED = """If present is true, give the stretches when the element was in or coming
+into the ego-vehicle's way, or otherwise made driving harder. If it never
+made driving harder, give the stretch in which it stood out most.
+Read the video timestamps in seconds from its start. In the same JSON answer,
+add "time_spans": {"{name}": [[<start seconds>, <end seconds>], ...]}.
+If present is false, return an empty object in "time_spans"."""
+
 P_RECHECK_FACTS = ("\nHOW THE EGO-VEHICLE'S BEHAVIOUR CHANGED (measured from vehicle "
                    "sensors, not a guess):\n{behavior}\n")

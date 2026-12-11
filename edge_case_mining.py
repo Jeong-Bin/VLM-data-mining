@@ -16,6 +16,7 @@ Usage (보통은 run_labeled_8b.sh / run_nas_nvidia_8b.sh 가 샤드를 나눠 �
 """
 import argparse
 import json
+import math
 import re
 import shutil
 import time
@@ -1046,7 +1047,7 @@ def _score_of(v) -> int | None:
     if isinstance(v, str):
         m = re.match(r"\s*(\d+)", v)
         v = int(m.group(1)) if m else None
-    if isinstance(v, (int, float)) and 0 <= int(round(v)) <= 4:
+    if isinstance(v, (int, float)) and -0.5 <= v <= 4.5:
         return int(round(v))
     return None
 
@@ -1079,7 +1080,9 @@ def _spans_of(v) -> list[list]:
     for k in range(0, len(v) - n + 1, n):
         s0, s1 = _seconds(v[k]), _seconds(v[k + 1])
         sc = _score_of(v[k + 2]) if n == 3 else None
-        if s0 is None or s1 is None or s0 < 0 or s1 < 0:
+        if s0 is None or s1 is None:
+            continue
+        if not (math.isfinite(s0) and math.isfinite(s1)) or min(s0, s1) < 0:
             continue
         out.append([min(s0, s1), max(s0, s1), sc])
     return out
@@ -1102,7 +1105,6 @@ def _snap_spans(spans: list[list], window=None) -> list[list]:
     밖에 점수 구간을 그린 것은 스스로 한 말과 어긋난 것이다. window 도 같은
     규칙(내림/올림, 최소 1초)으로 정수 초에 맞춘다.
     """
-    import math
     lo = hi = None
     if window:
         lo = int(math.floor(window[0] + 1e-6))
@@ -1128,7 +1130,8 @@ def _snap_spans(spans: list[list], window=None) -> list[list]:
     return out
 
 
-def _parse_time_spans(raw, valid: set, named: set) -> tuple[dict, dict, dict]:
+def _parse_time_spans(raw, valid: set, named: set, *, duration: float | None = None,
+                      max_score: int | None = None, scored: bool = True) -> tuple[dict, dict, dict]:
     """(정리된 구간, 모델이 답한 구간, 보인 시간).
 
     구간은 {"장르": [[s, e, 점수], ...]}, 보인 시간은 {"장르": [처음, 마지막]}.
@@ -1136,6 +1139,7 @@ def _parse_time_spans(raw, valid: set, named: set) -> tuple[dict, dict, dict]:
     있는 예전 꼴을 모두 받는다. 이름을 댄 장르(named)의 것만 남기고, 이름은
     정식 표기로 바꾼다. 정리된 쪽은 정수 초(_snap_spans, 보인 시간 밖은 버림)
     이고 시각화와 CSV 가 쓴다. 답한 쪽과 보인 시간은 result.json 에 남긴다.
+    재확인은 영상 길이와 해당 클래스의 점수를 넘는 구간을 제한할 수 있다.
     """
     items = []
     if isinstance(raw, dict):
@@ -1164,9 +1168,17 @@ def _parse_time_spans(raw, valid: set, named: set) -> tuple[dict, dict, dict]:
             if not spans and sw:
                 spans = [[sw[0][0], sw[0][1]]]
         sp = _spans_of(spans)
+        if duration is not None:
+            sp = [
+                [s, min(e, duration), score if scored else None] for s, e, score in sp
+                if s < duration and (max_score is None or (score is not None and score <= max_score))
+            ]
         if sp:
             given.setdefault(cat, []).extend(sp)
     snapped = {c: _snap_spans(sp, seen.get(c)) for c, sp in given.items()}
+    if duration is not None:
+        snapped = {c: [[s, min(e, duration), score] for s, e, score in sp if s < duration]
+                   for c, sp in snapped.items()}
     return snapped, given, seen
 
 

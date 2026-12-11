@@ -15,6 +15,7 @@ const NL = {
   form: null,         // 입력 중인 값
   manual: {},         // 그룹 점수를 사람이 직접 바꿨나 (아니면 클래스 최댓값을 따라간다)
   dirty: false, inited: false, booting: false,
+  saving: false, humanHazardTiming: false,
   mode: 'nas',        // 고른 데이터셋 종류: nas | local
   asg: null, asgVer: -1, myTotal: 0, myLeft: 0,   // 분배 현황
   autoVer: -1,        // 오토라벨이 바뀌면 목록을 다시 받는다
@@ -124,6 +125,7 @@ async function boot() {
   try {
     const b = await nlapi('bootstrap');
     NL.me = b.me; NL.schema = b.schema; NL.datasets = b.datasets;
+    NL.humanHazardTiming = b.human_hazard_timing === true;
     $('#nl-login').classList.add('hide');
     $('#nl-app').classList.remove('hide');
     $('#nl-me').textContent = `${NL.me.name} (${NL.me.user})${NL.me.admin ? ' · 관리자' : ''}`;
@@ -156,8 +158,7 @@ async function selectDataset(id) {
   renderEmptyClip();
   NL.asgVer = -1;
   await loadAssign();
-  // 할당받은 청크가 있으면 처음에는 내 할당분만 보여 준다.
-  $('#nl-assignee').value = NL.asg && NL.asg.by_user[NL.me.user] ? '@me' : '';
+  $('#nl-assignee').value = '';
   await loadList();
   // 마지막으로 보던 클립을 다시 연다(새로고침해도 이어서 작업).
   const last = lsGet(LS_LAST + id);
@@ -245,7 +246,7 @@ function renderCounts(c) {
     <div><b>${n(c.mine)}</b><span>내가 라벨한</span></div>
     ${c.ego ? `<div title="egomotion 라벨이 있는 클립 / 그중 라벨 완료"><b style="color:var(--ok)">${n(c.ego_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.ego)}</span></b><span>egomotion 있음 라벨</span></div>` : ''}
-    ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨 미검수</span></div>` : ''}
+    ${c.auto_pending ? `<div title="모델 답을 라벨 양식으로 넣어 둔 클립 중 아직 사람이 검수(저장)하지 않은 것."><b style="color:#d2a8ff">${n(c.auto_pending)}</b><span>오토라벨</span></div>` : ''}
     ${c.assigned ? `<div title="나에게 할당된 청크의 클립"><b style="color:var(--accent)">${n(c.assigned_labeled)}
       <span style="font-size:12px;color:var(--muted)">/ ${n(c.assigned)}</span></b><span>내 할당 완료</span></div>` : ''}`;
   NL.myTotal = c.assigned || 0;
@@ -268,7 +269,6 @@ function badge(r) {
   let s = r.auto ? `<span class="st ${color}" title="${r.labeled ? '저장된 오토라벨'
     : '미검수 오토라벨'} · ${esc(r.auto)}">Auto</span>` : '';
   if (r.labeled) s += (s ? ' ' : '') + '<span class="st ok">Human</span>';
-  else if (!r.auto) s = '<span class="st">미라벨</span>';
   const c = r.claimed_by;
   if (c) s += ` <span class="st wk" title="${esc(c)} 님이 보고 있습니다">✎ ${esc(c)}</span>`;
   return s;
@@ -363,7 +363,7 @@ function showCtx(x, y) {
   const m = document.createElement('div');
   m.className = 'ctxmenu'; m.id = 'nl-ctx';
   m.innerHTML = `<div class="muted">클립 ${us.length.toLocaleString()}개 선택</div>
-    ${canInfer ? '<button type="button" data-a="infer">선택한 클립 추론 (지금 설정)</button>' : ''}
+    ${canInfer ? '<button type="button" data-a="infer">선택한 클립 오토 레이블 실행</button>' : ''}
     <button type="button" data-a="copy">uuid 복사</button>
     <button type="button" data-a="clear">선택 해제</button>`;
   document.body.appendChild(m);
@@ -397,6 +397,10 @@ window.addEventListener('blur', hideCtx);
 
 /* ---------- 클립 열기 ---------- */
 function confirmLeave() {
+  if (NL.saving) {
+    toast('저장이 끝난 뒤 이동해 주세요.');
+    return false;
+  }
   return !NL.dirty || confirm('저장하지 않은 라벨 변경이 있습니다. 버리고 이동할까요?');
 }
 function renderEmptyClip() {
@@ -408,13 +412,14 @@ function renderEmptyClip() {
 }
 
 async function openClip(uuid, opt = {}) {
+  if (NL.saving) return false;
   if (!opt.force && !confirmLeave()) return false;
   let d;
   try { d = await nlapi(`clip?ds=${encodeURIComponent(NL.ds)}&uuid=${encodeURIComponent(uuid)}`); }
   catch (e) { if (!opt.quiet) toast(e.message); return false; }
   const same = NL.cur && NL.cur.uuid === uuid;
   NL.cur = { uuid, rev: d.row.rev, label: d.label, row: d.row, history: d.history, idx: d.idx,
-             auto: d.auto || null };
+             auto: d.auto || null, autoTiming: d.auto_timing_available, hazardMetrics: d.hazard_metrics };
   lsSet(LS_LAST + NL.ds, uuid);
   // [오토 레이블]은 보기 전용이라 "작업 중" 표시를 하지 않는다.
   if (!same) { renderPlayer(); if (!viewAuto) claim(); }
@@ -441,6 +446,8 @@ function renderPlayer() {
   $('#nl-player').innerHTML = `
     <div class="nl-head" id="nl-head"></div>
     <video id="nl-video" controls autoplay muted playsinline preload="auto" src="${src}"></video>
+    <div id="nl-hazard" class="nl-hazard hide"></div>
+    <div id="nl-hazard-editor" class="nl-hazard-editor hide"></div>
     <div class="nl-ctrl">
       <button id="nl-prev" title="목록 순서상 이전 클립">◀ 이전 클립</button>
       <button id="nl-next" title="목록 순서상 다음 클립">다음 클립 ▶</button>
@@ -455,8 +462,14 @@ function renderPlayer() {
     <div class="nl-sub2"><kbd>Space</kbd> 재생/정지 · <kbd>←</kbd><kbd>→</kbd> 1프레임 이동(재생 중이면 멈춤) ·
       <kbd>Ctrl+S</kbd> 저장 · <kbd>Ctrl+Enter</kbd> 저장 후 다음</div>`;
   const v = $('#nl-video');
+  bindHazardSeek($('#nl-hazard'), v);
+  v.addEventListener('loadedmetadata', renderHazardTiming);
+  v.addEventListener('durationchange', renderHazardTiming);
+  v.addEventListener('timeupdate', updateHazardPlayhead);
+  v.addEventListener('seeking', updateHazardPlayhead);
   v.playbackRate = +rate; v.loop = true;
   v.onerror = () => {
+    $('#nl-hazard')?.classList.remove('seekable');
     const err = v.error && v.error.code;
     $('#nl-head').insertAdjacentHTML('afterend', `<div class="nl-warn">영상을 재생하지 못했습니다
       (code ${err}). HEVC(H.265) 영상이라 브라우저가 이 코덱을 지원해야 합니다 -
@@ -467,6 +480,218 @@ function renderPlayer() {
   $('#nl-prev').onclick = () => goNext({ any: true, dir: 'prev' });
   $('#nl-next').onclick = () => goNext({ any: true });
   $('#nl-nextu').onclick = () => goNext();
+}
+
+function hazardDuration(video) {
+  return Number.isFinite(video?.duration) && video.duration > 0
+    ? video.duration : Number(video?.dataset.hazardDuration) || 0;
+}
+
+function bindHazardSeek(box, video) {
+  let drag = null;
+  const seek = clientX => {
+    const { left, width } = drag.track.getBoundingClientRect();
+    if (!width || !Number.isFinite(video.duration)) return;
+    const fraction = Math.min(1, Math.max(0, (clientX - left) / width));
+    video.currentTime = fraction * video.duration;
+    updateHazardPlayhead();
+  };
+  const finish = ev => {
+    if (ev.pointerId !== drag?.id) return;
+    const resume = drag.resume;
+    drag = null;
+    box.classList.remove('scrubbing');
+    if (resume && video.isConnected) video.play().catch(() => {});
+  };
+  box.addEventListener('pointerdown', ev => {
+    const track = ev.target.closest('.nl-hazard-track');
+    if (!track || drag || ev.button !== 0 || !box.classList.contains('seekable')) return;
+    ev.preventDefault();
+    box.setPointerCapture(ev.pointerId);
+    drag = { id: ev.pointerId, track, resume: !video.paused };
+    box.classList.add('scrubbing');
+    video.pause();
+    seek(ev.clientX);
+  });
+  box.addEventListener('pointermove', ev => {
+    if (ev.pointerId === drag?.id) seek(ev.clientX);
+  });
+  box.addEventListener('pointerup', ev => {
+    if (ev.pointerId !== drag?.id) return;
+    seek(ev.clientX);
+    finish(ev);
+  });
+  box.addEventListener('pointercancel', finish);
+  box.addEventListener('lostpointercapture', finish);
+}
+
+function updateHazardPlayhead() {
+  const video = $('#nl-video');
+  const duration = hazardDuration(video);
+  if (!video || !duration) return;
+  $$('#nl-hazard .nl-hazard-head').forEach(head => {
+    const percent = Math.min(100, Math.max(0, video.currentTime / duration * 100));
+    head.style.left = `clamp(0px, ${percent}%, calc(100% - 2px))`;
+  });
+}
+
+const HAZARD_COLORS = ['#e6e6e6', '#9eff0f', '#fff500', '#ff8f1f', '#ff0000'];
+
+function hazardTrack(label, intervals, duration, empty) {
+  const segments = (Array.isArray(intervals) ? intervals : []).filter(s =>
+    Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[1] > s[0])
+    .map(([start, end, score]) => {
+      start = Math.max(0, Math.min(duration, start));
+      end = Math.min(duration, end);
+      if (end <= start) return '';
+      const color = Number.isInteger(score) ? HAZARD_COLORS[score] : null;
+      return `<span class="nl-hazard-segment${score === 0 ? ' zero' : ''}" title="${start}–${end}초 · 위험도 ${esc(score ?? '미지정')}"
+        style="left:${start / duration * 100}%;width:${(end - start) / duration * 100}%;background:${color || '#949494'}"></span>`;
+    }).join('');
+  return `<div class="nl-hazard-lane"><span>${esc(label)}</span>
+    <div class="nl-hazard-track">${segments || (empty ? `<small>${esc(empty)}</small>` : '')}
+      <span class="nl-hazard-head"></span></div></div>`;
+}
+
+function hazardComparison(metrics) {
+  if (!metrics) return '';
+  const percent = value => value == null ? '—' : (value * 100).toFixed(1) + '%';
+  const mae = value => value == null ? '—' : value.toFixed(2);
+  const duration = value => value.toFixed(2);
+  if (!metrics.rows.length) return '<p class="muted">평가 범위에 비교할 위험 구간이 없습니다.</p>';
+  const rows = [{ ...metrics, name: '전체' }, ...metrics.rows];
+  return `<div class="scroll"><table class="nl-hazard-metrics">
+    <caption>저장된 GT 대비 예측 · 시간 기준</caption>
+    <thead><tr><th>클래스</th><th title="겹친 시간 ÷ GT와 예측의 합집합 시간">IoU</th>
+      <th>정밀도</th><th>재현율</th><th>겹침 / 과탐 / 누락 (초)</th>
+      <th title="겹친 구간에서 시간 가중 평균 절대 오차">위험도 MAE</th></tr></thead>
+    <tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td>${percent(r.iou)}</td>
+      <td>${percent(r.precision)}</td><td>${percent(r.recall)}</td>
+      <td>${[r.tp, r.fp, r.fn].map(duration).join(' / ')}</td><td>${mae(r.score_mae)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+
+function renderHazardTiming() {
+  const box = $('#nl-hazard'), auto = NL.cur?.auto, video = $('#nl-video');
+  if (!box || !NL.cur) return;
+  box.classList.toggle('seekable', !!video && !video.error && video.readyState >= 1
+    && Number.isFinite(video.duration) && video.duration > 0);
+  const human = viewAuto ? NL.cur.label?.time_spans : NL.form?.hazard;
+  const hasGT = human != null;
+  box.classList.toggle('hide', viewAuto && !auto && !hasGT);
+  if (box.classList.contains('hide')) { box.replaceChildren(); return; }
+  const duration = hazardDuration(video);
+  if (!duration) {
+    box.textContent = video?.dataset.hazardError
+      ? 'Hazard timing · 영상 길이를 읽지 못했습니다. 새로고침해 주세요.'
+      : 'Hazard timing · 영상 길이를 확인하는 중…';
+    // HEVC 등에서 브라우저가 loadedmetadata를 발생시키지 않아도 막대를 그린다.
+    if (video && !video.dataset.hazardRequested) {
+      video.dataset.hazardRequested = '1';
+      nlapi(`video-info?ds=${encodeURIComponent(NL.ds)}&uuid=${encodeURIComponent(NL.cur.uuid)}`)
+        .then(d => { video.dataset.hazardDuration = d.duration; })
+        .catch(() => { video.dataset.hazardError = '1'; })
+        .finally(() => { if ($('#nl-video') === video) renderHazardTiming(); });
+    }
+    return;
+  }
+  let spans = auto?.info?.time_spans || {};
+  try { if (typeof spans === 'string') spans = JSON.parse(spans || '{}'); }
+  catch (e) { spans = {}; }
+  const autoClasses = Object.keys(auto?.label?.classes || {});
+  const humanClasses = Object.keys(viewAuto ? NL.cur.label?.classes || {} : NL.form?.cats || {});
+  const classes = [...new Set([...autoClasses, ...(hasGT || !viewAuto ? humanClasses : [])])];
+  const shownDuration = Math.floor(duration * 1000) / 1000;
+  box.innerHTML = `<div class="nl-hazard-title">Hazard timing <span class="muted">0–${shownDuration}초</span></div>`
+    + (classes.length ? classes : [null]).map(name => {
+      const gtEmpty = !hasGT ? 'GT 미입력' : humanClasses.includes(name) ? '시간 구간 없음' : '';
+      const predEmpty = autoClasses.includes(name)
+        ? (NL.cur.autoTiming ? '시간 구간 없음' : '시간 구간 예측 없음') : '';
+      return `<div class="nl-hazard-row"><span title="${esc(name || 'Normal')}">${esc(name || 'Normal')}</span><div>
+        ${!viewAuto || hasGT ? hazardTrack('GT', human?.[name], duration, gtEmpty) : ''}
+        ${auto ? hazardTrack('Auto', spans?.[name], duration, predEmpty) : ''}
+        </div></div>`;
+    }).join('')
+    + `<div class="nl-hazard-legend">위험도 ${HAZARD_COLORS.map((c, i) => `<span><i style="background:${c}"></i>${i}</span>`).join('')}</div>`
+    + (NL.cur.hazardMetrics ? hazardComparison(NL.cur.hazardMetrics)
+      : auto ? `<p class="muted">${!NL.cur.autoTiming ? '이번 실행의 시간 구간 예측을 확인할 수 없습니다.'
+        : '위험 시간 구간 GT를 저장하면 예측과 비교할 수 있습니다.'}</p>` : '');
+  updateHazardPlayhead();
+}
+
+function hazardEntries(hazard) {
+  return Object.entries(hazard || {}).flatMap(([name, spans]) =>
+    (Array.isArray(spans) ? spans : []).map((span, index) => ({ name, span, index })));
+}
+
+function renderHazardEditor() {
+  const box = $('#nl-hazard-editor'), f = NL.form;
+  if (!box) return;
+  box.classList.toggle('hide', viewAuto || !NL.cur);
+  if (viewAuto || !NL.cur) { box.replaceChildren(); return; }
+  const classes = Object.keys(f.cats).filter(c => f.cats[c] >= 1);
+  const entered = hazardEntries(f.hazard);
+  const rows = entered.map(({ name, span }, i) => `<tr data-hazard-row="${i}">
+    <td><select data-hazard-class aria-label="위험 구간 클래스">
+      ${classes.map(c => `<option value="${esc(c)}" ${c === name ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+    </select></td>
+    ${[0, 1].map(axis => `<td><div class="nl-hazard-input">
+      <input type="number" min="0" step="any" data-hazard-value="${axis}"
+        aria-label="${esc(name)} ${axis ? '종료' : '시작'} 초" value="${esc(span[axis] ?? '')}"
+        placeholder="${axis ? '종료 입력' : '시작 입력'}">
+      <button type="button" data-hazard-now="${axis}" title="현재 재생 위치 입력">현재</button>
+    </div></td>`).join('')}
+    <td><select data-hazard-value="2" aria-label="${esc(name)} 구간 위험도">
+      ${HAZARD_COLORS.map((_, score) => `<option ${score === span[2] ? 'selected' : ''}>${score}</option>`).join('')}
+    </select></td>
+    <td><button type="button" data-hazard-remove aria-label="${esc(name)} 구간 삭제">삭제</button></td></tr>`).join('');
+  box.innerHTML = `<p class="muted">${rows
+      ? '점수를 매긴 클래스 중에서 선택하고 시작·종료 초를 입력하세요. [현재]는 영상의 재생 위치를 입력합니다.'
+      : '클래스에 1점 이상을 매기면 위험 구간 행이 생깁니다.'}</p>
+    ${rows ? `<div class="scroll"><table class="nl-hazard-edit-table"><thead>
+      <tr><th>클래스</th><th>시작 (초)</th><th>종료 (초)</th><th>위험도</th><th></th></tr>
+      </thead><tbody>${rows}</tbody></table></div>`
+      : ''}`;
+  const changed = () => { markDirty(); renderHazardTiming(); };
+  const videoTime = () => {
+    const video = $('#nl-video');
+    return Math.floor((video?.currentTime || 0) * 1000) / 1000;
+  };
+  box.querySelectorAll('[data-hazard-row]').forEach(row => {
+    const { name, span, index } = entered[+row.dataset.hazardRow];
+    const remove = () => {
+      f.hazard[name].splice(index, 1);
+      if (!f.hazard[name].length) delete f.hazard[name];
+    };
+    row.querySelector('[data-hazard-class]').onchange = ev => {
+      const target = ev.target.value;
+      if (target === name || !classes.includes(target)) return;
+      remove();
+      const other = Object.hasOwn(f.hazard, target) ? f.hazard[target] : [];
+      f.hazard = { ...f.hazard, [target]: [...other, span] };
+      changed();
+      renderHazardEditor();
+    };
+    for (const input of row.querySelectorAll('[data-hazard-value]')) {
+      input.oninput = () => {
+        span[+input.dataset.hazardValue] = input.value === '' ? null : Number(input.value);
+        changed();
+      };
+    }
+    for (const button of row.querySelectorAll('[data-hazard-now]')) {
+      button.onclick = () => {
+        if (!Number.isFinite($('#nl-video')?.duration)) return toast('영상을 재생할 수 없어 현재 위치를 가져올 수 없습니다');
+        const axis = +button.dataset.hazardNow;
+        row.querySelector(`[data-hazard-value="${axis}"]`).value = span[axis] = videoTime();
+        changed();
+      };
+    }
+    row.querySelector('[data-hazard-remove]').onclick = () => {
+      remove();
+      changed();
+      renderHazardEditor();
+    };
+  });
 }
 
 function renderHead() {
@@ -633,7 +858,14 @@ function buildForm() {
       ${seg('w:' + a, [0, 1, 2, 3, 4], v => sm[v] ? `${v}: ${sm[v]}` : String(v))}</div>
       <div class="nl-rub wx" id="nl-wrub-${a}"></div>`;
   }).join('');
+  const labelActions = `<div class="nl-btns">
+    <button class="primary" type="button" data-label-action="save">저장 <kbd>Ctrl+S</kbd></button>
+    <button class="primary" type="button" data-label-action="next">저장 후 다음 <span class="nl-nextw">${nextWord()}</span> <kbd>Ctrl+↵</kbd></button>
+    <button type="button" data-label-action="revert">되돌리기</button>
+    <button class="danger" type="button" data-label-action="delete" style="margin-left:auto">라벨 삭제</button>
+  </div>`;
   $('#nl-form').innerHTML = `
+    ${labelActions}
     <div class="nl-sub2"><span class="hv">클래스는 나온 것만 1~4로 고릅니다(0은 없음). 그룹 점수는 클래스 최댓값이
       자동으로 들어가며, 직접 바꿀 수 있습니다. 버튼에 마우스를 올리면 기준표가 보입니다.</span><span class="av">이 클립의
       오토라벨(모델이 매긴 값)을 보라색으로 보여 줍니다. 여기서는 고칠 수 없고, 사람 라벨은 [휴먼 레이블]에서 답니다.
@@ -646,12 +878,7 @@ function buildForm() {
     ${weather}
     <div class="nl-sec">note</div>
     <textarea id="nl-note" rows="3" placeholder="특이사항"></textarea>
-    <div class="nl-btns">
-      <button class="primary" id="nl-save">저장 <kbd>Ctrl+S</kbd></button>
-      <button class="primary" id="nl-savenext">저장 후 다음 <span class="nl-nextw">미라벨</span> <kbd>Ctrl+↵</kbd></button>
-      <button id="nl-revert">되돌리기</button>
-      <button class="danger" id="nl-del" style="margin-left:auto">라벨 삭제</button>
-    </div>`;
+    ${labelActions}`;
   $$('#nl-form .seg button').forEach(b => b.onclick = () => {
     const k = b.parentElement.dataset.k, raw = b.dataset.v;
     const v = raw === 'null' ? null : +raw;
@@ -664,13 +891,16 @@ function buildForm() {
     markDirty(); renderForm();
   });
   $('#nl-note').oninput = ev => { if (viewAuto) return; NL.form.note = ev.target.value; markDirty(); };
-  $('#nl-save').onclick = () => save(false);
-  $('#nl-savenext').onclick = () => save(true);
-  $('#nl-revert').onclick = () => {
-    if (!NL.cur || (NL.dirty && !confirm('입력한 내용을 버리고 저장된 상태로 되돌릴까요?'))) return;
-    fillForm(formLabel());
+  const actions = {
+    save: () => save(false),
+    next: () => save(true),
+    revert: () => {
+      if (!NL.cur || (NL.dirty && !confirm('입력한 내용을 버리고 저장된 상태로 되돌릴까요?'))) return;
+      fillForm(formLabel());
+    },
+    delete: delLabel,
   };
-  $('#nl-del').onclick = delLabel;
+  $$('#nl-form [data-label-action]').forEach(b => { b.onclick = actions[b.dataset.labelAction]; });
 }
 /* 라벨 양식의 점수 칸 키 전부(c:클래스, g:그룹, w:날씨 축). */
 function formKeys() {
@@ -695,7 +925,16 @@ function setField(k, v) {
   if (!NL.cur) return toast('먼저 클립을 여세요');
   if (k.startsWith('c:')) {
     const c = k.slice(2);
-    if (v === null) delete f.cats[c]; else f.cats[c] = v;
+    if (v === null) {
+      if (f.hazard?.[c]?.length && !confirm(`${c} 클래스와 입력한 위험 구간을 삭제할까요?`)) return;
+      delete f.cats[c];
+      if (f.hazard) delete f.hazard[c];
+    } else {
+      f.cats[c] = v;
+      if (v >= 1 && !Object.hasOwn(f.hazard || {}, c)) {
+        f.hazard = { ...f.hazard, [c]: [[0, 0, v]] };
+      }
+    }
     for (const [g, cs] of Object.entries(NL.schema.groups))
       if (cs.includes(c) && !NL.manual[g]) f.groups[g] = groupMax(g);
   } else if (k.startsWith('g:')) {
@@ -718,6 +957,7 @@ function fillForm(label) {
     rsf: new Set(L.rain_snow_fog || []),
     weather: Object.fromEntries(S.weather_axes.map(a => [a, (L.weather || {})[a] ?? 0])),
     note: L.note || '',
+    hazard: NL.cur?.label?.time_spans == null ? null : structuredClone(NL.cur.label.time_spans),
   };
   NL.manual = Object.fromEntries(Object.keys(S.groups).map(g => [g, NL.form.groups[g] !== groupMax(g)]));
   // 열었을 때 값. 저장 전에 사람이 바꾼 칸을 가려낸다(그 칸의 0 은 저장 전에도 파란색).
@@ -787,10 +1027,12 @@ function renderForm() {
     wr.textContent = wr.title = v ? [en, ko].filter(Boolean).join('\n') : '';
   });
   $$('#nl-form [data-rsf]').forEach(p => p.classList.toggle('on', f.rsf.has(p.dataset.rsf)));
-  const dis = !NL.cur;
-  ['#nl-save', '#nl-savenext', '#nl-revert'].forEach(s => $(s).disabled = dis);
-  $('#nl-del').disabled = dis || !(NL.cur && NL.cur.row.labeled);
+  $$('#nl-form [data-label-action]').forEach(b => {
+    b.disabled = !NL.cur || (b.dataset.labelAction === 'delete' && !NL.cur.row.labeled);
+  });
   updateDirty();
+  renderHazardTiming();
+  renderHazardEditor();
 }
 function markDirty() { NL.dirty = true; updateDirty(); }
 function updateDirty() {
@@ -812,20 +1054,62 @@ function collect() {
   out.rain_snow_fog = NL.schema.rain_snow_fog.filter(x => f.rsf.has(x));
   out.weather = { ...f.weather };
   out.note = $('#nl-note').value;
+  out.time_spans = Object.keys(f.cats).length ? f.hazard : {};
   return out;
 }
 
 async function save(next) {
-  if (!NL.cur) return;
-  const uuid = NL.cur.uuid;
+  if (!NL.cur || NL.saving || viewAuto) return;
+  const { uuid, rev, label: before } = NL.cur;
+  const label = collect();
+  const entries = hazardEntries(label.time_spans);
+  const invalid = entries.findIndex(({ span: [start, end] }) =>
+    !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start);
+  if (invalid !== -1) {
+    const { name } = entries[invalid];
+    alert(`${name}의 시작과 종료 시간이 잘못 설정되어 있습니다. 종료 시간을 시작 시간보다 크게 입력하세요.`);
+    $(`#nl-hazard-editor [data-hazard-row="${invalid}"] [data-hazard-value="1"]`)?.focus();
+    return;
+  }
+  const maxByClass = new Map();
+  for (const { name, span } of entries) {
+    maxByClass.set(name, Math.max(maxByClass.get(name) ?? 0, span[2]));
+  }
+  const mismatches = [...maxByClass].filter(([name, max]) => label.classes[name] !== max);
+  if (mismatches.length) {
+    const scores = mismatches.map(([name, max]) =>
+      `${name}: 위험 구간 최대 점수 = ${max}점, 점수표 = ${label.classes[name]}점`);
+    alert('위험 구간 최대 점수와 클래스 점수가 일치하지 않습니다.\n\n' + scores.join('\n'));
+    return;
+  }
+  const timing = label.time_spans !== null || before?.time_spans != null;
+  const updateMessage = '위험 구간 저장을 지원하는 GUI 서버가 필요합니다. 서버 재시작 후 페이지를 새로고침해 주세요.';
+  if (timing && !NL.humanHazardTiming) {
+    banner(updateMessage);
+    toast('위험 구간을 저장하지 못했습니다.', 5000);
+    return;
+  }
+  const sent = JSON.stringify(label);
+  NL.saving = true;
   try {
-    const j = await nlapi('save', { ds: NL.ds, uuid, label: collect(), base_rev: NL.cur.rev });
+    const j = await nlapi('save', { ds: NL.ds, uuid, label, base_rev: rev });
+    NL.cur.rev = j.rev;
+    if (timing && (j.label == null || (j.label.time_spans != null) !== (label.time_spans != null))) {
+      banner(updateMessage);
+      toast('서버 응답에 저장한 위험 구간이 반영되지 않았습니다.', 5000);
+      return;
+    }
+    const editedWhileSaving = sent !== JSON.stringify(collect());
     toast(j.unchanged ? '바뀐 내용이 없습니다' : `저장했습니다 (rev ${j.rev})`);
+    NL.cur.label = j.label;
+    if (editedWhileSaving) return;
     NL.dirty = false;
+    NL.saving = false;
     if (next) { await openClip(uuid, { force: true }); await goNext(); }
     else await openClip(uuid, { force: true });
     poll();
   } catch (e) {
+    NL.saving = false;
     if (e.status === 409) {
       const c = e.data.conflict || {};
       const ok = confirm(`${c.by || '다른 사용자'} 님이 ${fmtTs(c.at, 1)}에 이 클립을 먼저 수정했습니다 (rev ${c.rev}).\n\n`
@@ -834,7 +1118,7 @@ async function save(next) {
       if (ok) await openClip(uuid, { force: true });
       else { NL.cur.rev = c.rev; banner(`최신 rev ${c.rev} 기준으로 바꿨습니다. 다시 저장하면 덮어씁니다.`); }
     } else toast(e.message, 4000);
-  }
+  } finally { NL.saving = false; }
 }
 
 async function delLabel() {
@@ -862,12 +1146,13 @@ function banner(msg, act) {
 function fmtV(v) {
   if (v === null || v === undefined) return '<span class="muted">없음</span>';
   if (typeof v === 'string') return v === '' ? '<span class="muted">(빈 값)</span>' : `"${esc(v)}"`;
-  return esc(String(v));
+  return esc(typeof v === 'object' ? JSON.stringify(v) : String(v));
 }
 function fieldKo(f) {
   if (f.startsWith('weather.')) return '날씨·' + (AXIS_KO[f.slice(8)] || f.slice(8));
   if (f.startsWith('classes.')) return f.slice(11);
   if (f === 'rain_snow_fog') return '비/눈/안개';
+  if (f === 'time_spans') return '위험 시간 구간';
   return f;
 }
 function renderHistory() {

@@ -58,22 +58,27 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import csv
 import fcntl
 import getpass
 import hashlib
 import hmac
 import http.cookies
 import json
+import math
 import os
 import re
 import secrets
 import shutil
+from functools import lru_cache
 import sys
 import threading
 import time
 from datetime import datetime
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from pathlib import Path, PurePosixPath
+
+import hazard_timing as HT
 
 ROOT = Path(__file__).resolve().parent
 DATASETS_JSON = Path(os.environ.get("NAS_DATASETS_JSON") or ROOT / "nas_datasets.json")
@@ -413,7 +418,7 @@ class Schema:
                 if c in CT.CLASS_RUBRICS or g in CT.GROUP_RUBRICS else [1, 2, 3, 4])
             for c, g in self.cat_group.items()}
 
-    def normalize(self, raw: dict, prev: dict | None) -> dict:
+    def normalize(self, raw: dict, prev: dict | None, *, duration: float | None = None) -> dict:
         if not isinstance(raw, dict):
             raise ValueError("라벨 형식이 아닙니다")
 
@@ -471,6 +476,21 @@ class Schema:
             raise ValueError(f"note 가 너무 깁니다({len(note)}자, 최대 {NOTE_MAX})")
         # 공백도 손대지 않는다 - 가져온 라벨이 원본과 한 글자라도 달라지면 안 된다.
         out["note"] = note
+        spans = raw.get("time_spans", was.get("time_spans"))
+        if spans is not None:
+            if "time_spans" not in raw and isinstance(spans, dict):
+                spans = {c: intervals for c, intervals in spans.items() if c in cats}
+                if spans != was["time_spans"]:
+                    # 클래스가 제거되면 다시 확인하기 전에는 타이밍 GT로 쓰지 않는다.
+                    spans = None
+            if spans is not None:
+                if duration is None:
+                    duration = was.get("time_spans_duration")
+                if not HT.finite_number(duration) or duration <= 0:
+                    duration = None
+                out["time_spans"] = HT.normalize_gt(spans, cats, duration)
+                if duration is not None:
+                    out["time_spans_duration"] = duration
         return out
 
     @staticmethod
@@ -486,6 +506,8 @@ class Schema:
                 f.update({f"weather.{a}": s for a, s in v.items()})
             elif k == "rain_snow_fog":
                 f[k] = ", ".join(v)
+            elif k == "time_spans_duration":
+                continue
             else:
                 f[k] = v
         return f
@@ -596,12 +618,20 @@ def auto_label_from_row(row: dict, schema: "Schema") -> tuple[dict, list[str]]:
 def auto_info_from_row(row: dict) -> dict:
     """검수 화면에 보여 줄 모델 답(근거 문장)."""
     keep = ("verdict", "classes", "observation", "ego_behavior", "unusual_elements",
-            "group_scores", "field_scores", "score_reason")
+            "group_scores", "field_scores", "score_reason", "time_spans")
     info = {k: str(row.get(k) or "") for k in keep}
     if not info["classes"]:
         info["classes"] = str(row.get("categories") or "")
     info["weather_reason"] = {a: str(row.get(f"{a}_reason") or "") for a in WEATHER_AXES}
     return info
+
+
+@lru_cache(maxsize=4)
+def run_hazard_times(path: Path, stamp: tuple) -> dict:
+    """기존 오토라벨에 없는 시간 구간을 실행 CSV에서 읽는다."""
+    with path.open(encoding="utf-8", newline="") as f:
+        return {row["uuid"]: row.get("time_spans") or ""
+                for row in csv.DictReader(f) if row.get("uuid")}
 
 
 # ---------------------------------------------------------------------------
@@ -867,7 +897,8 @@ class Dataset:
     # --- 파일 정본(로컬 라벨링) ---
     def _managed(self) -> set:
         """화면이 다루는 칸. 그 밖의 칸(influenced_ego 등 옛 칸)은 파일에 그대로 둔다."""
-        return {"classes", "rain_snow_fog", "weather", "note", *self.schema.groups}
+        return {"classes", "rain_snow_fog", "weather", "note",
+                "time_spans", "time_spans_duration", *self.schema.groups}
 
     def _load_file_labels(self):
         """라벨은 파일에서, 이력(rev, 누가 언제)은 GUI 수정 기록에서 가져온다."""
@@ -1091,7 +1122,17 @@ class Dataset:
             return None
         with open(self.auto_path, "rb") as f:
             f.seek(hit[2])
-            return json.loads(f.readline())
+            record = json.loads(f.readline())
+        info = record.setdefault("info", {})
+        if "time_spans" not in info:
+            results = (ROOT / "results").resolve()
+            path = (results / record["run"] / "clip_results_all.csv").resolve()
+            if path.is_relative_to(results):
+                try:
+                    info["time_spans"] = run_hazard_times(path, _file_stamp(path)).get(uuid, "")
+                except (OSError, csv.Error):
+                    info["time_spans"] = ""
+        return record
 
     def auto_pending(self) -> int:
         key = (self.seq, self.auto_ver)
@@ -1401,11 +1442,15 @@ class Dataset:
         sort = q.get("sort", "order")
         with self.lock:
             if status == "unlabeled":
-                cand = [u for u in self.order if u not in self.labels]
+                cand = [u for u in self.order if u not in self.labels and u not in self.auto]
             elif status == "claimed":
                 cand = [u for u in self.order if u in claims]
             elif status == "auto":
-                cand = [u for u in self.order if u in self.auto and u not in self.labels]
+                cand = [u for u in self.order if u in self.auto]
+            elif status == "auto_or_human":
+                cand = [u for u in self.order if u in self.auto or u in self.labels]
+            elif status == "auto_and_human":
+                cand = [u for u in self.order if u in self.auto and u in self.labels]
             elif status in ("labeled", "mine"):
                 who = user if status == "mine" else labeler
                 cand = [u for u in self.order if u in self.labels
@@ -1436,15 +1481,57 @@ class Dataset:
             return {"total": total, "offset": off, "rows": rows, "seq": self.seq,
                     "counts": self.counts(user, claims)}
 
+    @lru_cache(maxsize=256)
+    def video_duration(self, uuid: str) -> float:
+        """디코딩 없이 MP4 메타데이터에서 길이를 읽는다(브라우저 코덱과 무관)."""
+        self.require_index()
+        if uuid not in self.pos:
+            raise KeyError(uuid)
+        import av
+        with ExitStack() as stack:
+            source = self.source.open_video(self.view, uuid)
+            if hasattr(source, "close"):
+                stack.callback(source.close)
+            container = stack.enter_context(av.open(source))
+            stream = next(iter(container.streams.video), None)
+            duration = (float(stream.duration * stream.time_base)
+                        if stream is not None and stream.duration is not None and stream.time_base
+                        else float(container.duration or 0) / av.time_base)
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("영상 길이를 읽을 수 없습니다")
+        return duration
+
     def detail(self, uuid: str) -> dict:
         self.require_index()
         if uuid not in self.pos:
             raise KeyError(uuid)
         claims = self.active_claims()
         with self.lock:
-            return {"row": self.row(uuid, claims), "label": self.labels.get(uuid),
-                    "auto": self.auto_record(uuid),
-                    "idx": self.pos[uuid], "history": list(reversed(self.hist.get(uuid, [])))}
+            label, auto = self.labels.get(uuid), self.auto_record(uuid)
+            result = {"row": self.row(uuid, claims), "label": label, "auto": auto,
+                      "idx": self.pos[uuid], "history": list(reversed(self.hist.get(uuid, [])))}
+        if auto:
+            import config
+            results = (ROOT / "results").resolve()
+            path = (results / auto["run"] / "run_config.json").resolve()
+            key = {}
+            if path.is_relative_to(results):
+                try:
+                    key = config.read_run_config(path).get("key") or {}
+                except (OSError, ValueError):
+                    pass
+            enabled, classes = HT.run_settings(key, ROOT)
+            pred = auto["info"].get("time_spans")
+            available = HT.prediction_available(enabled, pred)
+            result["auto_timing_available"] = available
+            if available and label is not None and isinstance(label.get("time_spans"), dict):
+                names = (set(label["classes"]) | set(auto["label"]["classes"]))
+                if classes is not None:
+                    names &= classes
+                result["hazard_metrics"] = HT.compare(
+                    label["time_spans"], pred, duration=label.get("time_spans_duration"),
+                    classes=names)
+        return result
 
     def next_clip(self, after: str | None, user: str, step: int = 1,
                   only_unlabeled: bool = True, scope: str = "any",
@@ -1514,6 +1601,12 @@ class Dataset:
         self.require_index()
         if uuid not in self.pos:
             raise KeyError(uuid)
+        duration = None
+        if isinstance(raw, dict) and isinstance(raw.get("time_spans"), dict):
+            try:
+                duration = self.video_duration(uuid)
+            except (OSError, ImportError):
+                raise ValueError("영상 길이를 읽지 못해 위험 시간 구간을 저장할 수 없습니다") from None
         with self.label_write():
             prev = self.labels.get(uuid)
             rev = self.audit.get(uuid, {}).get("rev", 0)
@@ -1521,7 +1614,12 @@ class Dataset:
                 a = self.audit.get(uuid, {})
                 raise Conflict({"rev": rev, "by": a.get("updated_by"),
                                 "at": a.get("updated_at")})
-            new = self.schema.normalize(raw, prev)
+            new = self.schema.normalize(raw, prev, duration=duration)
+            for name, spans in new.get("time_spans", {}).items():
+                maximum = max(score for _, _, score in spans)
+                score = new["classes"][name]
+                if maximum != score:
+                    raise ValueError(f"{name}: 위험 구간 최대 {maximum}점과 점수표 {score}점이 일치해야 합니다")
             if prev is not None and not Schema.diff(prev, new):
                 return {"unchanged": True, "rev": rev, "label": prev}
             extra = None
@@ -1723,6 +1821,7 @@ class LabelingService:
         if method == "GET":
             if ep == "bootstrap":
                 return h._json({"me": me, "schema": self.schema_info(),
+                                "human_hazard_timing": True,
                                 "datasets": [d.info() for d in self.datasets.values()]})
             if ep == "clips":
                 return h._json(self._ds(q).list(q, uid))
@@ -1743,6 +1842,12 @@ class LabelingService:
                     for k, v in sorted(self.auth.active_users().items())]))
             if ep == "poll":
                 return h._json(self._ds(q).poll(int(q.get("since") or 0), uid))
+            if ep == "video-info":
+                try:
+                    duration = self._ds(q).video_duration(q.get("uuid", ""))
+                except OSError:
+                    return h._err("영상 메타데이터를 읽을 수 없습니다", 422)
+                return h._json({"duration": duration})
             if ep == "video":
                 ds = self._ds(q)
                 ds.require_index()

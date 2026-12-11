@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -618,6 +619,7 @@ def evaluate_run(run_dir: Path, labels_path: Path | None = None) -> dict:
         "group_scores": group_scores,
         "weather_scores": weather,
         "weather_tags": EV.weather_tag_metrics(truth, pred, common),
+        "hazard_timing": EV.hazard_metrics(truth, pred, common, _cfg.get("key", {}), ROOT),
         "config": _cfg.get("key", {}),
         "meta": meta,
     }
@@ -749,16 +751,26 @@ def delete_label(file_name: str, uuid: str) -> bool:
 # ---------------------------------------------------------------------------
 # 클래스 정의 파일(씬) 편집
 # ---------------------------------------------------------------------------
-def write_scene_file(name: str, data: dict):
+def write_scene_file(name: str, data: dict, *, create: bool = False):
     p = ROOT / name
     # 라벨 파일 같은 다른 json 을 덮어쓰지 않게: 이름 규칙 + (있는 파일이면) 클래스 정의 구조여야 한다.
     if not SCENE_FILE_RE.fullmatch(name) or (p.exists() and not is_v2_scene(p)):
         raise ValueError("허용되지 않은 파일: " + name)
+    content = json.dumps(data, ensure_ascii=False, indent=2)
+    if create:
+        # 새 이름은 동시에 두 브라우저가 골라도 덮어쓰지 않는다.
+        with tempfile.TemporaryDirectory(prefix=".scene-", dir=ROOT) as directory:
+            pending = Path(directory) / name
+            pending.write_text(content, encoding="utf-8")
+            try:
+                os.link(pending, p)
+            except FileExistsError as e:
+                raise ValueError("이미 있는 파일입니다: " + name) from e
+        return
     if p.exists():
         shutil.copy2(p, p.with_suffix(p.suffix + ".bak"))
     tmp = p.with_suffix(p.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                   encoding="utf-8")
+    tmp.write_text(content, encoding="utf-8")
     os.replace(tmp, p)
 
 
@@ -791,12 +803,19 @@ def save_scene_classes(src: str, classes: list, dst: str | None = None,
     않는 필드(excludes, score_examples 등)는 그대로 살린다 - 이름을 바꿔도 따라간다.
     클래스 밖의 내용(시나리오의 다른 필드, special 밖)은 건드리지 않는다.
     dst 가 없으면 src 를 덮어쓰고(.bak 한 단계), 있으면 그 새 파일로 쓴다.
+    src 없이 dst 를 주면 빈 클래스 정의에서 시작한다.
     """
-    if not SCENE_FILE_RE.fullmatch(src or "") or not is_v2_scene(ROOT / src):
-        raise ValueError("클래스 정의 파일이 없습니다: " + str(src))
-    if mtime and scene_mtime(src) != int(mtime):
-        raise ValueError(f"불러온 뒤에 다른 곳에서 {src} 가 바뀌었습니다. "
-                         "[불러오기]로 다시 읽은 뒤 수정하세요.")
+    if src:
+        if not SCENE_FILE_RE.fullmatch(src) or not is_v2_scene(ROOT / src):
+            raise ValueError("클래스 정의 파일이 없습니다: " + src)
+        if mtime and scene_mtime(src) != int(mtime):
+            raise ValueError(f"불러온 뒤에 다른 곳에서 {src} 가 바뀌었습니다. "
+                             "페이지를 새로고침해 파일을 다시 읽은 뒤 수정하세요.")
+    else:
+        if not dst:
+            raise ValueError("새 클래스 정의 파일의 이름을 입력하세요")
+        if not classes:
+            raise ValueError("클래스를 하나 이상 추가하세요")
     seen, rows = set(), []
     for c in classes:
         name = str(c.get("name") or "").strip()
@@ -815,7 +834,8 @@ def save_scene_classes(src: str, classes: list, dst: str | None = None,
     if dst:
         dst = new_scene_name(dst)
 
-    data = json.loads((ROOT / src).read_text(encoding="utf-8"))
+    data = (json.loads((ROOT / src).read_text(encoding="utf-8")) if src
+            else {"normal": {"scenarios": []}, "special": {"scenarios": []}})
     scenarios = data.setdefault("special", {}).setdefault("scenarios", [])
     old = {c["name"]: c for sc in scenarios for c in sc.get("classes", [])}
     by_scen: dict[str, list] = {}
@@ -828,7 +848,7 @@ def save_scene_classes(src: str, classes: list, dst: str | None = None,
     # 클래스가 하나도 안 남은 시나리오는 뺀다 - 남겨 두면 프롬프트에 빈 그룹이 생긴다.
     scenarios[:] = [sc for sc in scenarios if sc["classes"]]
     out = dst or src
-    write_scene_file(out, data)
+    write_scene_file(out, data, create=bool(dst))
     return out
 
 
@@ -2473,6 +2493,7 @@ class Handler(BaseHTTPRequestHandler):
                 # 쓰는 최후 수단이다.
                 "default_labels": newest_of(_labels, Path(config.LABELS_JSON).name),
                 "default_scene": default_scene_of(_scenes),
+                "class_groups": list(GROUP_RUBRICS),
                 "models": [{"id": k, **v} for k, v in MODELS.items()],
                 "nas_clips": nas_clip_count(),
                 # 로컬 샘플(pav_sample)이 이 서버에 있는가. 없으면 화면이 local 을 막는다.
@@ -2563,7 +2584,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/api/taxonomy":
             name = q.get("scene") or Path(config.SCENE_JSON).name
-            return self._json({"scene": name, "mtime": scene_mtime(name),
+            return self._json({"scene": name, "mtime": str(scene_mtime(name)),
                                "classes": taxonomy_classes(ROOT / name)})
 
         if p == "/api/nas_scope":
@@ -2700,13 +2721,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"deleted": ok})
             return self._json({"saved": upsert_label(name, uuid, b.get("patch", {}))})
 
+        if p == "/api/scene/delete":
+            name = b.get("scene") or ""
+            path = ROOT / name
+            if not SCENE_FILE_RE.fullmatch(name) or not _safe_under(ROOT, path) or not is_v2_scene(path):
+                return self._err("클래스 정의 파일이 없습니다: " + name)
+            if str(scene_mtime(name)) != str(b.get("mtime")):
+                return self._err("파일이 변경되었습니다. 다시 불러온 뒤 삭제하세요.", 409)
+            path.unlink()
+            _SCENE_CACHE.pop(name, None)
+            return self._json({"scenes": list_scene_files()})
+
         if p == "/api/scene/save":
             try:
                 name = save_scene_classes(b.get("scene") or "", b.get("classes") or [],
                                           b.get("new_file") or None, b.get("mtime"))
             except ValueError as e:
                 return self._err(str(e))
-            return self._json({"file": name, "mtime": scene_mtime(name),
+            return self._json({"file": name, "mtime": str(scene_mtime(name)),
                                "scenes": list_scene_files()})
 
         if p == "/api/autolabel":

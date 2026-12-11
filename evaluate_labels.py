@@ -42,6 +42,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
+import hazard_timing as HT
 
 from config import (OLD_NAMES, SCENE_JSON as CONFIG_SCENE_JSON, LABELS_JSON,
                     read_run_config)
@@ -119,6 +120,9 @@ def parse_label_doc(data: dict):
         rsf = v.get("rain_snow_fog")
         rec["rain_snow_fog"] = (set(rsf) & set(WEATHER_TAGS)
                                 if isinstance(rsf, list) else None)
+        if isinstance(v.get("time_spans"), dict):
+            rec["time_spans"] = v["time_spans"]
+            rec["time_spans_duration"] = v.get("time_spans_duration")
         out[uuid] = rec
     return out, data.get("_meta", {}), skipped, mismatches
 
@@ -238,6 +242,8 @@ def load_results(run_dir: Path):
                "fields": fields,
                "score_reason": (r.get("score_reason")
                                 if isinstance(r.get("score_reason"), str) else "")}
+        rec["time_spans"] = HT.spans_dict(r.get("time_spans"))
+        rec["timing_parse_failed"] = str(r.get("parse_ok")).lower() in ("0", "0.0", "false")
         # --weather 를 끈 실행에는 이 칸이 아예 없거나 빈 값이다.
         for key, _name in WEATHER_AXES:
             rec[key] = _int_or_none(r.get(key))
@@ -251,6 +257,28 @@ def load_results(run_dir: Path):
             rec["rain_snow_fog"] = None
         out[str(r["uuid"])] = rec
     return out
+
+
+def hazard_metrics(truth, pred, common, key, root):
+    enabled, scope = HT.run_settings(key, root)
+    by_class, compared, reviewed = {}, 0, 0
+    for uuid in common:
+        gt, auto = truth[uuid], pred[uuid]
+        if "time_spans" not in gt:
+            continue
+        reviewed += 1
+        if auto["timing_parse_failed"] or not HT.prediction_available(enabled, auto["time_spans"]):
+            continue
+        compared += 1
+        classes = gt["classes"] | auto["classes"]
+        if scope is not None:
+            classes &= scope
+        result = HT.compare(gt["time_spans"], auto["time_spans"],
+                            duration=gt["time_spans_duration"], classes=classes)
+        for row in result["rows"]:
+            by_class.setdefault(row["name"], []).append(row)
+    rows = [dict(HT.summarize(parts), name=name) for name, parts in sorted(by_class.items())]
+    return dict(HT.summarize(rows), reviewed=reviewed, compared=compared, rows=rows)
 
 
 def split_scores(g, own, rec, scenario_of, dropped=False, gt=False):

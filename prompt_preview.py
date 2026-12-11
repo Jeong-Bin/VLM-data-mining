@@ -108,7 +108,8 @@ def build(o: dict, mark=None, clip_ph: bool = False) -> dict:
         if behavior and clip_ph:
             behavior = "{behavior}"
         obs = "{observation}" if clip_ph else "<1차 답변의 observation 이 여기 들어간다>"
-        text = RM.build_question(intro, behavior, obs, lab)
+        text = RM.build_question(intro, behavior, obs, lab,
+                                 time_spans=bool(ts), scored=score)
     else:
         text = E.build_nureasoning_prompt(
             menu, labels, behavior_facts=behavior, intro=intro,

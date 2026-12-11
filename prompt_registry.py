@@ -160,6 +160,8 @@ CATEGORIES = [
         (P, "P_FOLLOWUP_UNSCORED", (), "위험 구간 이어 묻기 (구간만)", "", "쓰지 않음"),
         (P, "P_RECHECK", (), "2차 확인 질문", "1차에서 Normal 인데 서술에 키워드가 나온 클립에 그 클래스 하나만 다시 묻는다.", "recheck"),
         (P, "P_RECHECK_FACTS", (), "2차 확인 · 자차 정보", "", "recheck, --use-egomotion"),
+        (P, "P_RECHECK_TIMING_SCORED", (), "2차 확인 · 위험 구간과 점수", "", "recheck, --time-spans"),
+        (P, "P_RECHECK_TIMING_UNSCORED", (), "2차 확인 · 위험 구간", "", "recheck, --time-spans"),
     ]),
 ]
 

@@ -346,6 +346,7 @@ def build_timeline_strip(result: dict, duration: float, width: int,
     점수 범례를 둔다. 재생 위치(세로선)는 프레임마다 바뀌므로 여기서 그리지
     않고, 그릴 자리(geom)를 함께 돌려준다.
 
+    Special 클래스가 없으면 Normal 빈 줄을 표시한다.
     구간을 하나도 못 받은 장르도 빈 줄로 남긴다 - 줄이 아예 없으면
     "모델이 구간을 안 줬다"와 "그 장르가 없었다"가 구분되지 않는다.
     반환: (RGB ndarray, {"x0", "x1", "y0", "y1", "duration"}) 또는 None.
@@ -355,8 +356,11 @@ def build_timeline_strip(result: dict, duration: float, width: int,
     attn = result.get("attn_curves") or {}
     heat = attn.get("classes") or {}
     has_spans = bool(spans or result.get("_time_spans_on"))
-    if not cats or not (has_spans or heat):
+    if not (has_spans or heat):
         return None
+    normal = not cats
+    if normal:
+        cats = ["Normal"]
     duration = max(float(duration or 0), max(
         (sp[1] for v in spans.values() for sp in v), default=0.0), 1e-3)
 
@@ -386,6 +390,9 @@ def build_timeline_strip(result: dict, duration: float, width: int,
     for c in cats:
         d.text((pad, y + (lane_h - fs) // 2), c, font=f_lab, fill=TEXT_DARK)
         d.rectangle([x0, y, x1, y + lane_h], fill=TRACK_BG, outline=TRACK_EDGE)
+        if normal:
+            y += lane_h + lane_gap
+            continue
         if heat:
             _draw_heat(d, heat.get(c), attn.get("times") or [], to_x,
                        y + (span_h if has_spans else 0), y + lane_h, scale)
@@ -430,7 +437,7 @@ def build_timeline_strip(result: dict, duration: float, width: int,
 
     # 히트맵의 첫 1초는 몰림 토큰을 빼고 보정한 값이다 - 1초 자리에 노란 점선을
     # 그어 그 칸이 나머지와 다른 처리를 거쳤음을 표시한다.
-    if heat:
+    if heat and not normal:
         xs = to_x(1.0)
         dash, gap_ = max(3, int(4 * scale)), max(2, int(3 * scale))
         yy = top - int(4 * scale)

@@ -135,7 +135,8 @@ def find_candidates(rows: list[dict], labels: list) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 # 질문
 # ---------------------------------------------------------------------------
-def build_question(intro: str, behavior: str, observation: str, lab: dict) -> str:
+def build_question(intro: str, behavior: str, observation: str, lab: dict, *,
+                   time_spans: bool = False, scored: bool = True) -> str:
     import edge_case_mining as E
     from constrained_tier import CLASS_RUBRICS, rubric_of, values_text
     entry = E.build_class_menu([lab])
@@ -147,19 +148,24 @@ def build_question(intro: str, behavior: str, observation: str, lab: dict) -> st
     present = values_text([v for v in rubric if v >= 1])
     import prompts as PT
     facts = PT.fill(PT.P_RECHECK_FACTS, behavior=behavior) if behavior else ""
-    return PT.fill(PT.P_RECHECK, intro=intro, facts=facts, observation=observation,
-                   entry=entry, group=group, title=title, scale=scale,
-                   present=present)
+    question = PT.fill(PT.P_RECHECK, intro=intro, facts=facts, observation=observation,
+                       entry=entry, group=group, title=title, scale=scale,
+                       present=present)
+    if time_spans:
+        timing = PT.P_RECHECK_TIMING_SCORED if scored else PT.P_RECHECK_TIMING_UNSCORED
+        question += "\n\n" + PT.fill(timing, name=lab["class"])
+    return question
 
 
-def parse_answer(text: str) -> dict:
+def parse_answer(text: str, *, timing_class: str | None = None,
+                 duration: float = 0, scored: bool = True) -> dict:
     m = re.search(r"\{.*\}", text, re.DOTALL)
     out = {"present": False, "score": 0, "reason": "", "parse_ok": False}
     if not m:
         return out
     try:
         obj = json.loads(m.group(0))
-    except Exception:
+    except ValueError:
         return out
     pres = obj.get("present")
     if isinstance(pres, str):
@@ -167,13 +173,20 @@ def parse_answer(text: str) -> dict:
     out["present"] = bool(pres)
     try:
         n = int(obj.get("score") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         n = 0
     # 있다고 했는데 점수가 0~4 밖이거나 0 이면 1 로 둔다 - 4단계 규칙과 같이
     # "이름을 댄 상위 클래스는 최소 1" 이다.
     out["score"] = min(max(n, 1), 4) if out["present"] else 0
     out["reason"] = str(obj.get("reason") or "").strip()
     out["parse_ok"] = True
+    if timing_class is not None and out["present"]:
+        from edge_case_mining import _parse_time_spans
+        classes = {timing_class}
+        spans, _, _ = _parse_time_spans(
+            obj.get("time_spans"), classes, classes, duration=duration,
+            max_score=out["score"] if scored else None, scored=scored)
+        out["time_spans"] = spans.get(timing_class, [])
     return out
 
 
@@ -207,6 +220,8 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
         print(f"[recheck] 건너뜀: {skip_reason(cfg)}")
         return
     key, argv = cfg.get("key", {}), cfg.get("argv", {})
+    timing = bool(key.get("time_spans"))
+    scored = bool(key.get("score_classes", True))
     labels, _ = run_labels(cfg)
     labels = apply_run_preset(run_dir, labels)
     by_name = {l["class"]: l for l in labels}
@@ -236,6 +251,7 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
     as_video = bool(key.get("video_input", True))
     model_id = key.get("model") or argv.get("model")
     model, processor = Q.load_model(model_id)
+    max_tokens = 160 + (Q.NUR_TIME_SPANS_EXTRA_TOKENS if timing else 0)
 
     t0 = time.time()
     with open(out_path, "a", encoding="utf-8") as f:
@@ -251,11 +267,12 @@ def run_shard(run_dir: Path, num_shards: int, shard_id: int):
                                  as_video=as_video)
             q = build_question(intro, behavior,
                                rows_by_uuid[uuid].get("observation", ""),
-                               by_name[cat])
-            raw = Q._generate(model, processor, images, q, max_new_tokens=160,
+                               by_name[cat], time_spans=timing, scored=scored)
+            raw = Q._generate(model, processor, images, q, max_new_tokens=max_tokens,
                               as_video=as_video, video_fps=fps,
                               thinking=(model_id in Q.THINKING_MODELS))
-            ans = parse_answer(raw)
+            ans = parse_answer(raw, timing_class=cat if timing else None,
+                               duration=len(clip["indices"]) / fps, scored=scored)
             f.write(json.dumps({"uuid": uuid, "class": cat,
                                 "group": by_name[cat]["scenario"], **ans,
                                 "raw": raw}, ensure_ascii=False) + "\n")
@@ -299,7 +316,9 @@ def apply(run_dir: Path, min_score: int = 2):
         return
     # 점수 단계가 없던 실행(옛 --no-tiers-elements)이면 클래스만 추가하고
     # 점수 칸은 건드리지 않는다 - 1차 결과에 없던 점수가 일부 클립에만 생긴다.
-    with_scores = bool((cfg0.get("key") or {}).get("score_classes", True))
+    key = cfg0.get("key") or {}
+    with_scores = bool(key.get("score_classes", True))
+    with_timing = bool(key.get("time_spans"))
     merged, backup = run_dir / MERGED_NAME, run_dir / BACKUP_NAME
     if not backup.exists():
         if not merged.exists():
@@ -307,6 +326,8 @@ def apply(run_dir: Path, min_score: int = 2):
         backup.write_bytes(merged.read_bytes())
         print(f"[recheck] 원본 보관 -> {backup.name}")
     cols, rows = read_rows(backup)
+    if with_timing and "time_spans" not in cols:
+        cols.append("time_spans")
     answers = list(_answers(run_dir).values())
     yes, n_low = {}, 0
     for a in answers:
@@ -325,6 +346,7 @@ def apply(run_dir: Path, min_score: int = 2):
         scores = _parse_scores(r.get("group_scores", ""))
         fields = _parse_scores(r.get("field_scores", ""))
         reasons = [r.get("score_reason") or ""]
+        added_spans = {}
         for a in hits:
             if a["class"] not in cats:
                 cats.append(a["class"])
@@ -335,6 +357,17 @@ def apply(run_dir: Path, min_score: int = 2):
                 f = a["class"] if a["class"] in CLASS_RUBRICS else a["group"]
                 fields[f] = max(fields.get(f, 0), a["score"])
             reasons.append(f"recheck {a['class']}: {a['reason']}")
+            if with_timing and a.get("time_spans"):
+                added_spans[a["class"]] = a["time_spans"]
+        if added_spans:
+            try:
+                spans = json.loads(r.get("time_spans") or "{}")
+            except (ValueError, TypeError):
+                spans = {}
+            if not isinstance(spans, dict):
+                spans = {}
+            spans.update(added_spans)
+            r["time_spans"] = json.dumps(spans, ensure_ascii=False)
         r["classes"] = "|".join(cats)
         r["n_classes"] = str(len(cats))
         r["verdict"] = "Special"

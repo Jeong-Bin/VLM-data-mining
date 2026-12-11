@@ -476,6 +476,32 @@ body.gated > header, body.gated > main{display:none}
 .nl-login form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .nl-login label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
 .nl-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.nl-hazard{padding:10px 0}
+.nl-hazard-title{display:flex;justify-content:space-between;font-size:12px;margin-bottom:7px}
+.nl-hazard-row{display:grid;grid-template-columns:minmax(90px,24%) minmax(0,1fr);gap:10px;align-items:center;margin:6px 0}
+.nl-hazard-row>span{font-size:11px;overflow-wrap:anywhere}
+.nl-hazard-track{height:24px;position:relative;background:#e6e6e6;border:1px solid var(--line);overflow:hidden;border-radius:3px}
+.nl-hazard-segment{position:absolute;top:0;bottom:0}
+.nl-hazard-segment.zero{outline:1px solid #767676;outline-offset:-1px}
+.nl-hazard-track small{position:absolute;left:6px;color:#555;line-height:22px}
+.nl-hazard-head{position:absolute;top:0;bottom:0;width:2px;background:#000}
+.nl-hazard.seekable .nl-hazard-track{cursor:ew-resize;touch-action:none;user-select:none}
+.nl-hazard.scrubbing .nl-hazard-track{cursor:grabbing}
+.nl-hazard-legend{display:flex;justify-content:flex-end;gap:8px;color:var(--muted);font-size:10px;margin-top:6px}
+.nl-hazard-legend span{display:flex;align-items:center;gap:3px}
+.nl-hazard-legend i{display:inline-block;width:10px;height:10px;border:1px solid var(--line)}
+.nl-hazard-lane{display:grid;grid-template-columns:35px minmax(0,1fr);gap:6px;align-items:center;font-size:11px}
+.nl-hazard-lane+.nl-hazard-lane{margin-top:4px}
+.nl-hazard-editor{border-top:1px solid var(--line);padding:8px 0}
+.nl-hazard-editor p{margin:6px 0 0;font-size:11px}
+.nl-hazard-edit-table select[data-hazard-class]{max-width:100%}
+.nl-hazard-input{display:flex;align-items:center;gap:3px}
+.nl-hazard-input input{width:5.4em;min-width:0}
+.nl-hazard-input input:placeholder-shown{border-color:var(--warn)}
+.nl-hazard-input button{padding:3px 5px;white-space:nowrap}
+.nl-hazard-metrics{font-size:11px}
+.nl-hazard-metrics caption{text-align:left;color:var(--muted);padding:5px 0}
+.nl-hazard-metrics td:not(:first-child){white-space:nowrap}
 .nl-top>label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
 .nl-path{color:var(--muted);font-size:11px;max-width:420px;overflow-wrap:anywhere}
 .nl-counts{display:flex;gap:8px;flex-wrap:wrap}
@@ -757,14 +783,15 @@ button.primary kbd{color:#000}
   <div class="panel">
     <div class="row">
       <label>클래스 정의 파일<select id="c-file"></select></label>
-      <button id="c-load" title="고른 파일을 다시 읽습니다. 저장하지 않은 수정은 버려집니다.">불러오기</button>
-      <button id="c-commit" title="지금까지의 수정(추가·편집·삭제)을 모두 고른 파일에 덮어써 저장합니다.">수정 및 저장</button>
-      <button id="c-saveas" title="지금까지의 수정을 포함한 전체를 새 이름의 json 으로 저장합니다. 원본은 그대로 남습니다.">새 파일로 저장</button>
+      <button id="c-create" class="primary" title="기존 파일 없이 빈 클래스 목록에서 시작합니다.">새로 만들기</button>
+      <button id="c-commit" title="지금까지의 수정(추가·편집·삭제)을 모두 고른 파일에 덮어써 저장합니다.">저장</button>
+      <button id="c-saveas" title="지금까지의 수정을 포함한 전체를 새 이름의 json 으로 저장합니다. 원본은 그대로 남습니다.">다른 이름으로 저장</button>
+      <button id="c-delete-file" class="danger">삭제</button>
       <span class="muted" id="c-status"></span>
     </div>
     <p class="muted" style="margin:8px 0 0;line-height:1.6">
-      추가·편집·삭제는 화면에만 쌓이고, <b>[수정 및 저장]</b>을 눌러야 고른 파일에 덮어써 저장됩니다.
-      원본을 남기려면 <b>[새 파일로 저장]</b>을 쓰세요. 저장할 수정이 있으면 두 버튼이 파란색이 됩니다.<br>
+      추가·편집·삭제는 화면에만 쌓이고, <b>[저장]</b>을 눌러야 고른 파일에 덮어써 저장됩니다.
+      빈 목록으로 시작하려면 <b>[새로 만들기]</b>를 누르세요. 클래스를 추가한 뒤 <b>[다른 이름으로 저장]</b>을 누르면 새 파일이 만들어집니다.<br>
       클래스 <b>이름</b>은 프롬프트 메뉴와 정답 라벨이 문자열로 맞춰 쓰는 키입니다.
       이름을 바꾸면 기존 라벨이 매칭되지 않으니 함께 수정해야 합니다.</p>
   </div>
@@ -998,10 +1025,9 @@ button.primary kbd{color:#000}
     <h2>과거 오토 레이블 불러오기</h2>
     <div class="row">
       <label>실행<select id="n-past-run" disabled></select></label>
-      <button id="n-past-load" disabled>불러오기</button>
     </div>
     <div class="muted" style="margin-top:8px">
-      <div><span class="st au">Auto</span> 현재 적용한 실행의 오토 레이블</div>
+      <div><span class="st au">Auto</span> 현재 불러온 오토 레이블</div>
       <div><span class="st au-old">Auto</span> 다른 실행에서 저장된 오토 레이블</div>
     </div>
     <div id="n-past-status" class="row muted" style="margin-top:8px" aria-live="polite"></div>
@@ -1023,12 +1049,14 @@ button.primary kbd{color:#000}
       <div class="panel nl-listp">
         <div class="row">
           <label>상태<select id="nl-status">
-            <option value="unlabeled">미라벨</option>
             <option value="all">전체</option>
-            <option value="labeled">라벨 완료</option>
-            <option value="mine">내가 라벨한</option>
-            <option value="claimed">작업 중</option>
-            <option value="auto">오토라벨(미검수)</option></select></label>
+            <option value="unlabeled">미라벨</option>
+            <option value="auto">Auto</option>
+            <option value="labeled">Human</option>
+            <option value="auto_or_human">Auto or Human</option>
+            <option value="auto_and_human">Auto and Human</option>
+            <option value="mine">내 라벨</option>
+            <option value="claimed">작업 중</option></select></label>
           <label>할당<select id="nl-assignee">
             <option value="">전체</option>
             <option value="@me">내 할당</option>
@@ -1122,6 +1150,10 @@ button.primary kbd{color:#000}
         </div>
         <div id="ev-verdict-groups"></div>
       </div>
+    </section>
+    <section class="panel" id="ev-hazard-panel">
+      <h2>위험 시간 구간</h2>
+      <div id="ev-hazard-scores"></div>
     </section>
     <div class="ev-analysis">
       <div class="ev-lane ev-class-lane">
@@ -1241,7 +1273,7 @@ button.primary kbd{color:#000}
       <div><b>클래스 · 상위 클래스</b>edge case 의 종류. 상위 클래스는 Dynamic object(움직이는 대상)와 Driving environment(주행 환경) 두 그룹입니다.</div>
       <div><b>점수 (0~4)</b>클래스마다 얼마나 위험·희귀한지. 0 은 없음, 4 가 가장 심함.</div>
       <div><b>날씨 4축</b>조도 · 강수 · 노면 · 대기 가림을 각각 0~4 로 매긴 값.</div>
-      <div><b>클래스 정의 파일 (*.json)</b>클래스 목록과 설명을 담은 파일. 기본 이름은 <code>scene_category_&lt;버전&gt;.json</code> 이고 버전이 높을수록 최신. [새 파일로 저장]에서는 아무 이름이나 쓸 수 있습니다.</div>
+      <div><b>클래스 정의 파일 (*.json)</b>클래스 목록과 설명을 담은 파일. 기본 이름은 <code>scene_category_&lt;버전&gt;.json</code> 이고 버전이 높을수록 최신. [다른 이름으로 저장]에서는 아무 이름이나 쓸 수 있습니다.</div>
       <div><b>정답 라벨 (test_label_*.json)</b>사람이 단 정답. 추론 결과를 이 파일과 비교해 채점합니다.</div>
       <div><b>TP / FP / FN</b>맞힘 / 없는 걸 있다고 함(오탐) / 있는 걸 놓침.</div>
       <div><b>P / R / F1</b>정밀도(예측 중 맞은 비율) / 재현율(정답 중 찾은 비율) / 둘의 조화 평균.</div>
@@ -1258,18 +1290,18 @@ button.primary kbd{color:#000}
     <p class="hp-lead">모델이 찾을 클래스 목록(클래스 정의 파일)을 보고 고칩니다.</p>
     <table class="hp-tbl">
       <tr><td>클래스 정의 파일</td><td>고칠 클래스 정의 json 을 고릅니다. 고르면 바로 읽어 옵니다.</td></tr>
-      <tr><td>불러오기</td><td>고른 파일을 다시 읽습니다. 저장하지 않은 수정은 버려집니다.</td></tr>
-      <tr><td>수정 및 저장</td><td>지금까지의 추가·편집·삭제를 <b>한 번에</b> 고른 파일에 덮어써 저장합니다. 수정이 있으면 파란색, 저장하면 다시 차콜색이 됩니다.</td></tr>
-      <tr><td>새 파일로 저장</td><td>수정을 포함한 전체를 새 이름의 json 으로 저장하고 그 파일로 옮겨 갑니다. 이름은 자유롭게 적습니다(<code>.json</code> 은 자동으로 붙음). 원본은 그대로 남습니다. 색은 [수정 및 저장]과 같이 바뀝니다.</td></tr>
+      <tr><td>새로 만들기</td><td>빈 목록에서 시작합니다. 클래스를 하나 이상 추가하고 [다른 이름으로 저장]을 누릅니다.</td></tr>
+      <tr><td>저장</td><td>지금까지의 추가·편집·삭제를 <b>한 번에</b> 고른 파일에 덮어써 저장합니다. 수정이 있으면 파란색, 저장하면 다시 차콜색이 됩니다.</td></tr>
+      <tr><td>다른 이름으로 저장</td><td>수정을 포함한 전체를 새 이름의 json 으로 저장하고 그 파일로 옮겨 갑니다. 이름은 자유롭게 적습니다(<code>.json</code> 은 자동으로 붙음). 원본은 그대로 남습니다. 색은 [저장]과 같이 바뀝니다.</td></tr>
       <tr><td>클래스 목록</td><td>행을 누르면 오른쪽 편집 칸에 그 클래스가 열립니다. 저장 전의 행에는 <b>새</b> / <b>수정</b> 표시가 붙습니다.</td></tr>
       <tr><td>＋ 새 클래스 추가</td><td>목록 맨 아래 버튼. 빈 클래스를 목록에 넣고 편집 칸을 엽니다. 시나리오·이름·Templates 를 채우세요. 같은 이름이 이미 있으면 바로 경고합니다.</td></tr>
       <tr><td>시나리오</td><td>상위 클래스 이름 (Dynamic object / Driving environment). 목록에서 고르거나, 없는 이름을 적으면 새 시나리오가 만들어집니다.</td></tr>
       <tr><td>이름</td><td>클래스 이름. 정답 라벨이 이 이름으로 클래스를 찾으므로, 바꾸면 기존 라벨과 맞지 않게 됩니다.</td></tr>
       <tr><td>Templates</td><td>프롬프트의 클래스 설명에 <b>실제로 들어가는</b> 예시 문장. 한 줄에 하나.</td></tr>
       <tr><td>Template Candidates</td><td>후보 문장. Templates 가 비어 있을 때만 대신 쓰입니다.</td></tr>
-      <tr><td>클래스 삭제</td><td>편집 중인 클래스를 목록에서 뺍니다. 파일에는 [수정 및 저장]을 눌러야 반영됩니다.</td></tr>
+      <tr><td>클래스 삭제</td><td>편집 중인 클래스를 목록에서 뺍니다. 파일에는 [저장]을 눌러야 반영됩니다.</td></tr>
     </table>
-    <p class="hp-note">[수정 및 저장]하면 서버의 원본 파일이 바로 바뀌고(직전 상태는 <code>.bak</code> 으로 하나 남습니다), 그 파일을 고른 다음 추론부터 적용됩니다. 기존 실험과 비교하려면 [새 파일로 저장]으로 버전을 나누세요.</p>
+    <p class="hp-note">[저장]하면 서버의 원본 파일이 바로 바뀌고(직전 상태는 <code>.bak</code> 으로 하나 남습니다), 그 파일을 고른 다음 추론부터 적용됩니다. 기존 실험과 비교하려면 [다른 이름으로 저장]으로 버전을 나누세요.</p>
   </div>
 
   <!-- 프롬프트 -->
@@ -1362,7 +1394,7 @@ button.primary kbd{color:#000}
       머리줄의 <b>[접기]</b>로 패널을 줄여 둘 수 있고(돌고 있는 작업 수만 남습니다), 접은 상태는 기억됩니다.</p>
     <table class="hp-tbl">
       <tr><td>데이터셋</td><td>패널 맨 위에서 고릅니다. 아래 라벨링 목록과 추론이 같은 데이터셋을 씁니다(NAS 원본 데이터셋, 또는 이 서버의 로컬 샘플). 옆에 라벨링 현황(전체 · 미라벨 · 라벨 완료 …)과 클립 분배 버튼이 있고, 추론 칸을 접어도 이 줄은 남습니다.</td></tr>
-      <tr><td>과거 오토 레이블 불러오기</td><td>현재 데이터셋에서 완료된 실행 가운데 가장 최근 결과를 먼저 보여 줍니다. 다른 실행을 골라 불러오면 그 실행에 포함된 클립의 오토라벨을 적용합니다.</td></tr>
+      <tr><td>과거 오토 레이블 불러오기</td><td>현재 데이터셋에서 완료된 실행 가운데 가장 최근 결과를 먼저 보여 줍니다. 다른 실행을 선택하고 확인하면 그 실행에 포함된 클립의 오토라벨을 적용합니다.</td></tr>
       <tr><td>미검수 오토라벨 거두기</td><td>선택한 실행의 검수 대기 오토라벨을 회수합니다.</td></tr>
       <tr><td>추론 범위</td><td><b>전체</b>: 데이터셋 전부 · <b>라벨링 완료</b>: 라벨을 저장한 클립 · <b>Special만</b>: 그중 클래스가 있는 클립<br>
         <b>범위 지정</b>: [휴먼 레이블] 목록의 클립 번호(#)로 고릅니다. 인쇄할 페이지를 고르듯이 적습니다 —
@@ -1531,7 +1563,7 @@ function showTab(name, opt) {
   // [프롬프트]는 처음 열 때 읽는다(새로고침 뒤 탭 복원으로 열려도).
   if (name === 'agg' || name === 'nsearch' || name === 'eval') refreshRunLists();
   if (name === 'prompt' && !PR.loaded) prLoad();
-  if (name === 'scene' && !CF.scene && BOOT.scenes) cOpen($('#c-file').value);
+  if (name === 'scene' && !CF.scene && !CF.draft && BOOT.scenes) cOpen($('#c-file').value);
   if (!opt || opt.remember !== false) {
     // 사생활 보호 모드처럼 저장이 막힌 브라우저에서도 탭 전환 자체는
     // 계속 되어야 하므로 실패를 삼킨다.
@@ -1683,8 +1715,9 @@ async function boot() {
     syncAutoInferenceData();
     refreshNasScope();
   }
-  opts($('#c-file'), BOOT.scenes, BOOT.default_scene);
-  if (!$('#tab-scene').classList.contains('hide') && !CF.scene) cOpen($('#c-file').value);
+  cFileOptions(BOOT.scenes, CF.scene || BOOT.default_scene, CF.draft);
+  if (!$('#tab-scene').classList.contains('hide') && !CF.scene && !CF.draft) cOpen($('#c-file').value);
+  if (CF.draft) cRefresh();
   opts($('#n-model'), BOOT.models.map(m => [m.id, m.label]));
   $('#hdr').textContent = `${BOOT.runs.length}개 실행 · 라벨 ${BOOT.labels.length}종`;
   await loadTax();
@@ -1729,12 +1762,17 @@ function grpTags(scores) {
 }
 
 /* ---------- 4. 클래스 정의 ---------- */
-/* 편집은 화면 안의 초안(CF.list)에만 쌓이고, [수정 및 저장]이 목록 전체를 한 번에 고른 파일에
-   덮어쓴다([새 파일로 저장]은 새 파일로). 수정이 있으면 두 버튼이 파란색(primary)이 된다.
+/* 편집은 화면 안의 초안(CF.list)에만 쌓이고, [저장]이 목록 전체를 한 번에 고른 파일에
+   덮어쓴다([다른 이름으로 저장]은 새 파일로). 수정이 있으면 두 버튼이 파란색(primary)이 된다.
    CF.base 는 불러온 그대로의 사본 - 초안과 비교해 "수정 있음"과 행마다의 새/수정 표시를 낸다.
    orig 는 불러올 때의 이름(새 클래스는 null). 서버는 이것으로 원래 항목을 찾아
    GUI 가 편집하지 않는 필드(excludes, score_examples ...)를 살린다. */
-const CF = { scene: '', mtime: 0, base: [], list: [], sel: -1 };
+const CF = { scene: '', draft: false, saving: false, mtime: 0, base: [], list: [], sel: -1 };
+let cOpenRequest = 0;
+function cFileOptions(scenes, pick, draft = false) {
+  const select = $('#c-file');
+  opts(select, draft ? [['', '새 파일 (미저장)'], ...scenes] : scenes, draft ? '' : pick);
+}
 const cLines = t => t.split('\n').map(x => x.trim()).filter(Boolean);
 const cKey = c => JSON.stringify([c.orig, c.scenario.trim(), c.name.trim(), cLines(c.syn), cLines(c.tpl)]);
 const cDirty = () => CF.list.length !== CF.base.length || CF.list.some((c, i) => cKey(c) !== cKey(CF.base[i]));
@@ -1757,17 +1795,24 @@ function cRefresh() {
         st ? `<span class="c-tag ${st}">${st === 'new' ? '새' : '수정'}</span>` : ''}${
         cDupName(i) ? '<span class="c-tag dup">중복</span>' : ''}</td>
       <td class="num">${cLines(c.syn).length}</td></tr>`;
-  }).join('');
-  $$('#c-rows tr').forEach(tr => tr.onclick = () => cSelect(+tr.dataset.i));
+  }).join('') || '<tr><td colspan="3" class="muted">클래스가 없습니다.</td></tr>';
+  $$('#c-rows tr[data-i]').forEach(tr => tr.onclick = () => cSelect(+tr.dataset.i));
   const dirty = cDirty();
   const add = CF.list.filter(c => !c.orig).length;
   const mod = CF.list.filter(c => cStateOf(c) === 'mod').length;
   const del = CF.base.filter(b => !CF.list.some(c => c.orig === b.orig)).length;
   const parts = [add && `추가 ${add}`, mod && `수정 ${mod}`, del && `삭제 ${del}`].filter(Boolean);
-  $('#c-status').textContent = `${CF.list.length}개 클래스` + (dirty ? ` · 저장 안 된 수정 (${parts.join(', ') || '순서'})` : '');
+  $('#c-status').textContent = (CF.draft ? '새 클래스 정의 · ' : '') + `${CF.list.length}개 클래스`
+    + (dirty ? ` · 저장 안 된 수정 (${parts.join(', ') || '순서'})` : '');
   $('#c-status').classList.toggle('c-dirty', dirty);
   for (const id of ['#c-commit', '#c-saveas']) $(id).classList.toggle('primary', dirty);
-  $('#c-scen-list').innerHTML = [...new Set(CF.list.map(c => c.scenario.trim()).filter(Boolean))]
+  $('#c-file').disabled = $('#c-create').disabled = $('#c-del').disabled = CF.saving;
+  $('#c-delete-file').disabled = CF.saving || !CF.scene;
+  $('#c-commit').disabled = CF.saving || (!CF.scene && !CF.draft);
+  $('#c-saveas').disabled = CF.saving || (!CF.scene && (!CF.draft || !CF.list.length));
+  $('#c-new').disabled = CF.saving || (!CF.scene && !CF.draft);
+  $('#c-scen-list').innerHTML = [...new Set([
+    ...(BOOT.class_groups || []), ...CF.list.map(c => c.scenario.trim()).filter(Boolean)])]
     .map(n => `<option value="${esc(n)}">`).join('');
 }
 function cTitle() {
@@ -1808,19 +1853,32 @@ for (const [id, key] of [['#c-scenario', 'scenario'], ['#c-name', 'name'], ['#c-
   });
 
 async function cOpen(scene, keepName) {      // 파일을 읽어 초안을 새로 만든다
+  if (!scene) return cRefresh();
+  const request = ++cOpenRequest;
   let j;
   try { j = await api('/api/taxonomy?scene=' + encodeURIComponent(scene || '')); }
-  catch (e) { return toast(e.message); }
+  catch (e) {
+    if (request === cOpenRequest) {
+      $('#c-file').value = CF.scene;
+      toast(e.message);
+    }
+    return;
+  }
+  if (request !== cOpenRequest) return;
   const rows = j.classes.map(c => ({ orig: c.name, scenario: c.scenario, name: c.name,
     syn: c.templates.join('\n'), tpl: c.template_candidates.join('\n') }));
-  Object.assign(CF, { scene: j.scene, mtime: j.mtime, base: rows.map(r => ({ ...r })), list: rows });
-  $('#c-file').value = j.scene;
+  Object.assign(CF, { scene: j.scene, draft: false, mtime: j.mtime, base: rows.map(r => ({ ...r })), list: rows });
+  cFileOptions(BOOT.scenes || [], j.scene);
   cSelect(keepName ? CF.list.findIndex(c => c.name === keepName) : -1);
 }
 const cDiscardOk = msg => !cDirty() || confirm(msg);
-$('#c-load').onclick = () => {
-  if (cDiscardOk('저장하지 않은 수정이 있습니다. 버리고 파일을 다시 불러올까요?'))
-    cOpen($('#c-file').value, CF.list[CF.sel]?.orig);
+$('#c-create').onclick = () => {
+  if (!cDiscardOk('저장하지 않은 수정이 있습니다. 버리고 빈 클래스 정의에서 시작할까요?')) return;
+  ++cOpenRequest;
+  Object.assign(CF, { scene: '', draft: true, mtime: 0, base: [], list: [] });
+  cFileOptions(BOOT.scenes || [], '', true);
+  cSelect(-1);
+  $('#c-new').focus();
 };
 $('#c-file').addEventListener('change', () => {
   if (!cDiscardOk(`저장하지 않은 수정이 있습니다. 버리고 ${$('#c-file').value} 를 불러올까요?`)) {
@@ -1829,7 +1887,7 @@ $('#c-file').addEventListener('change', () => {
   cOpen($('#c-file').value);
 });
 $('#c-new').onclick = () => {
-  if (!CF.scene) return toast('클래스 정의 파일을 먼저 불러오세요');
+  if (!CF.scene && !CF.draft) return toast('클래스 정의 파일을 불러오거나 새로 만드세요');
   CF.list.push({ orig: null, scenario: '', name: '', syn: '', tpl: '' });
   cSelect(CF.list.length - 1);
   $('#c-rows tr:last-child')?.scrollIntoView({ block: 'nearest' });
@@ -1840,7 +1898,7 @@ $('#c-del').onclick = () => {
   if (!c) return;
   CF.list.splice(CF.sel, 1);
   cSelect(-1);
-  toast(c.orig ? `"${c.orig}" 을 목록에서 뺐습니다. [수정 및 저장]을 눌러야 파일에 반영됩니다.`
+  toast(c.orig ? `"${c.orig}" 을 목록에서 뺐습니다. [저장]을 눌러야 파일에 반영됩니다.`
                : '추가하던 새 클래스를 지웠습니다');
 };
 
@@ -1873,22 +1931,23 @@ async function cAfterSave(j) {               // 저장한 파일을 다시 읽�
   loadTax(j.file);
 }
 $('#c-commit').onclick = async () => {
+  if (CF.draft) return cSaveAsDialog();
   if (!cDirty()) return toast('저장할 수정이 없습니다');
   if (!cCheck() || !cRenameOk()) return;
-  const btn = $('#c-commit');
-  btn.disabled = true;
+  CF.saving = true;
+  cRefresh();
   try {
     const j = await cPost({ scene: CF.scene, mtime: CF.mtime, classes: cPayload() });
     await cAfterSave(j);
     toast(`${j.file} 에 저장했습니다`);
   } catch (e) { toast(e.message); }
-  finally { btn.disabled = false; }
+  finally { CF.saving = false; cRefresh(); }
 };
 // 클래스 정의 파일 목록이 바뀌면(새 파일) 그 목록을 쓰는 선택 상자를 모두 다시 채운다.
 // 각 상자에서 고르고 있던 값은 그대로 두고, 클래스 정의 탭만 새 파일로 옮긴다.
 function refreshSceneSelects(scenes, pick) {
   BOOT.scenes = scenes;
-  opts($('#c-file'), scenes, pick);
+  cFileOptions(scenes, pick);
   if (PR.loaded) {      // 프롬프트 탭은 고치던 내용이 있을 수 있어 다시 불러오지 않는다
     PR.data.scenes = scenes;
     const el = $('#pp-scene'), keep = el.value;
@@ -1896,14 +1955,17 @@ function refreshSceneSelects(scenes, pick) {
     el.value = keep;
   }
 }
-// [새 파일로 저장]: 지금 초안(수정 포함) 전체를 새 이름의 json 으로 저장하고, 그 파일로 옮겨 간다.
+// [다른 이름으로 저장]: 지금 초안(수정 포함) 전체를 새 이름의 json 으로 저장하고, 그 파일로 옮겨 간다.
 // 이름은 자유롭게 적는다(.json 은 붙여 준다). 적는 동안 바로 검사해 알려 준다.
 function cSaveAsDialog() {
-  if (!CF.scene) return toast('클래스 정의 파일을 먼저 불러오세요');
+  if (CF.draft && !CF.list.length) return toast('클래스를 하나 이상 추가하세요');
+  if (!CF.scene && !CF.draft) return toast('클래스 정의 파일을 불러오거나 새로 만드세요');
   if (!cCheck() || !cRenameOk()) return;
   const src = CF.scene, dirty = cDirty();
-  showModal(`<h2 style="margin-top:0">새 파일로 저장</h2>
-    <p class="muted" style="margin:0 0 12px;line-height:1.6">${dirty ? '지금까지의 수정을 포함한 ' : '고른 파일 '}전체를 새 json 파일로 저장합니다. 원본은 그대로 남습니다.</p>
+  showModal(`<h2 style="margin-top:0">다른 이름으로 저장</h2>
+    <p class="muted" style="margin:0 0 12px;line-height:1.6">${CF.draft
+      ? `새로 작성한 클래스 ${CF.list.length}개를 JSON 파일로 저장합니다.`
+      : (dirty ? '지금까지의 수정을 포함한 ' : '고른 파일 ') + '전체를 새 JSON 파일로 저장합니다.'}</p>
     <label style="display:block">새 파일 이름
       <div class="c-sa-input"><input id="c-sa-ver" class="mono" value="" placeholder="예: scene_category_3.3, weather_test" spellcheck="false" autocomplete="off"><span class="mono muted">.json</span></div></label>
     <div class="pr-msg" id="c-sa-msg"></div>
@@ -1918,7 +1980,7 @@ function cSaveAsDialog() {
     if (!v) { say(''); go.disabled = true; return null; }        // 비어 있을 때는 꾸짖지 않는다
     if (!/^[0-9A-Za-z가-힣_][0-9A-Za-z가-힣._-]*$/.test(v))
       bad = '글자, 숫자, 점(.), 밑줄(_), 하이픈(-)만 쓸 수 있습니다 (공백·/ 불가, 첫 글자는 점/하이픈 불가)';
-    else if (BOOT.scenes.includes(file)) bad = '이미 있는 파일입니다. 다른 이름을 적으세요';
+    else if ((BOOT.scenes || []).includes(file)) bad = '이미 있는 파일입니다. 다른 이름을 적으세요';
     say(bad, bad ? 'bad' : '');
     go.disabled = !!bad;
     return bad ? null : file;
@@ -1927,8 +1989,11 @@ function cSaveAsDialog() {
   inp.focus(); inp.select();
   inp.onkeydown = ev => { if (ev.key === 'Enter' && !go.disabled) go.click(); if (ev.key === 'Escape') closeModal(); };
   go.onclick = async () => {
+    if (CF.saving) return;
     const file = check();
     if (!file) return;
+    CF.saving = true;
+    cRefresh();
     go.disabled = true; say('저장하는 중…');
     try {
       const j = await cPost({ scene: src, mtime: CF.mtime, classes: cPayload(), new_file: file });
@@ -1936,9 +2001,30 @@ function cSaveAsDialog() {
       await cAfterSave(j);
       toast(`${j.file} 로 저장했습니다. 이제 편집은 이 파일 기준입니다.`);
     } catch (e) { say(e.message, 'bad'); go.disabled = false; }
+    finally { CF.saving = false; cRefresh(); }
   };
 }
 $('#c-saveas').onclick = cSaveAsDialog;
+$('#c-delete-file').onclick = async () => {
+  if (!CF.scene || CF.saving) return;
+  const name = CF.scene;
+  if (!confirm(`${name} 파일 전체를 삭제할까요?\n${cDirty() ? '저장하지 않은 수정도 함께 사라집니다.\n' : ''}삭제한 파일은 복구할 수 없습니다.`)) return;
+  CF.saving = true;
+  cRefresh();
+  try {
+    const result = await api('/api/scene/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scene: name, mtime: CF.mtime }),
+    });
+    ++cOpenRequest;
+    Object.assign(CF, { scene: '', draft: true, mtime: 0, base: [], list: [] });
+    refreshSceneSelects(result.scenes, '');
+    cFileOptions(result.scenes, '', true);
+    cSelect(-1);
+    toast(`${name} 파일을 삭제했습니다`);
+  } catch (e) { toast(e.message); }
+  finally { CF.saving = false; cRefresh(); }
+};
 
 /* ---------- 프롬프트 ----------
    실제로 모델에 들어가는 프롬프트 전문을 조립하고(prompt_preview.py --trace), 그 글의
@@ -2041,7 +2127,8 @@ const PR_RSEC = {
     { items: ['P_RECHECK'] },
     { note: '점수 기준', items: ['@rubric'] }] },
   r_ans: { title: '답 형식 (JSON)', ko: '모델이 돌려줄 JSON 의 칸', color: PR_SEC.ans.color,
-    rows: [{ items: ['P_RECHECK'] }] },
+    rows: [{ items: ['P_RECHECK'] },
+      { note: '시간 구간 표시', items: ['P_RECHECK_TIMING_SCORED', 'P_RECHECK_TIMING_UNSCORED'] }] },
 };
 // 재확인 P_RECHECK 바로 아래 값 노드 -> 그 노드부터 시작하는 구역. 순서대로만 넘어간다.
 const PR_RANCHOR = { observation: 'r_obs', entry: 'r_cls', group: 'r_judge', title: 'r_judge',
@@ -3622,7 +3709,7 @@ async function refreshPastAutoRuns({ reset = false } = {}) {
   const sel = $('#n-past-run'), status = $('#n-past-status');
   const data = $('#nl-ds').value;
   const choice = !reset && sel.value !== sel.options[0]?.value ? sel.value : '';
-  sel.disabled = $('#n-past-load').disabled = true;
+  sel.disabled = true;
   status.textContent = data ? '실행 목록을 불러오는 중…' : '데이터셋을 선택하세요.';
   if (!data) { opts(sel, []); return; }
   try {
@@ -3641,11 +3728,10 @@ async function refreshPastAutoRuns({ reset = false } = {}) {
   }
 }
 
-async function renderPastAutoRun() {
+async function renderPastAutoRun(apply = false) {
   const sel = $('#n-past-run'), name = sel.value, request = pastAutoRequest;
   const data = $('#nl-ds').value, latest = sel.options[0]?.value || '';
-  const el = $('#n-past-status'), load = $('#n-past-load');
-  load.disabled = true;
+  const el = $('#n-past-status');
   el.innerHTML = '';
   if (!name) return;
   let a;
@@ -3665,9 +3751,7 @@ async function renderPastAutoRun() {
     ${s.pending ? `<button id="n-past-withdraw" class="danger">미검수 ${n(s.pending)}개 거두기</button>` : ''}`;
   const post = (action, dry) => api('/api/autolabel', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, action, dry }) });
-  load.disabled = false;
-  load.onclick = async () => {
-    load.disabled = true;
+  if (apply) {
     try {
       const d = await post('send', true);
       if (!isCurrent()) return;
@@ -3686,9 +3770,9 @@ async function renderPastAutoRun() {
       if (r.send || r.replace || r.same) markApplied();
       toast(`오토라벨 ${n(r.send + r.replace)}개를 적용했습니다`, 4000);
       if (isCurrent()) await renderPastAutoRun();
+      return;
     } catch (e) { toast(e.message, 5000); }
-    finally { if (isCurrent()) load.disabled = false; }
-  };
+  }
   const withdraw = $('#n-past-withdraw');
   if (withdraw) withdraw.onclick = async () => {
     if (!confirm(`이 실행이 보낸 미검수 오토라벨 ${n(s.pending)}개를 거둘까요? 검수한 라벨은 그대로입니다.`)) return;
@@ -3700,7 +3784,7 @@ async function renderPastAutoRun() {
     catch (e) { toast(e.message, 5000); }
   };
 }
-$('#n-past-run').onchange = renderPastAutoRun;
+$('#n-past-run').onchange = () => { ++pastAutoRequest; renderPastAutoRun(true); };
 
 $('#ag-load').onclick = async () => {
   const name = $('#ag-run').value;
@@ -3784,6 +3868,19 @@ function renderEvaluation() {
   $('#ev-verdict-groups').innerHTML = evaluationTable(
     ['판정 범위', '정확도', 'P', 'R', 'F1', 'TP', 'FP', 'FN', 'TN'],
     groups.map(g => [g.name, pct(g.accuracy), pct(g.precision), pct(g.recall), pct(g.f1), g.tp, g.fp, g.fn, g.tn]));
+  const timing = EV.hazard_timing;
+  const timingPercent = value => value == null ? '—' : pct(value);
+  $('#ev-hazard-scores').innerHTML = !timing?.reviewed
+    ? '<p class="muted">검토 완료한 위험 시간 구간 GT가 없습니다.</p>'
+    : `<p class="muted">GT 검토 완료 ${timing.reviewed}개 중 비교 ${timing.compared}개 · 같은 클래스의 겹친 시간으로 계산</p>`
+      + (timing.rows.length ? evaluationTable(
+        ['클래스', '시간 IoU', '정밀도', '재현율', '겹침 (초)', '과탐 (초)', '누락 (초)', '위험도 MAE'],
+        [{ ...timing, name: '전체' }, ...timing.rows].map(r => [
+          r.name, timingPercent(r.iou), timingPercent(r.precision), timingPercent(r.recall),
+          r.tp.toFixed(2), r.fp.toFixed(2), r.fn.toFixed(2), r.score_mae?.toFixed(2) ?? '—',
+        ]))
+        : `<p class="muted">${timing.compared ? 'GT와 예측에 비교할 위험 구간이 없습니다.'
+          : '이 실행에서 비교할 수 있는 시간 구간 예측이 없습니다.'}</p>`);
   renderEvaluationScores($('#ev-group-scores'), EV.group_scores || [], 'group');
   const axes = Object.fromEntries(DIFF_AXES_UI);
   renderEvaluationScores($('#ev-weather-scores'),
